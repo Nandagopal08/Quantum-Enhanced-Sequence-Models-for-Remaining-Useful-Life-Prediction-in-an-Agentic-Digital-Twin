@@ -458,6 +458,12 @@ def audit_ablation() -> Audit:
         au.check(f"{k}: saved mean RMSE / MAE / R² recomputed", close(sv["rmse"][0], mean_sd([r["test"]["rmse"] for r in rs])[0])
                  and close(sv["mae"][0], mean_sd([r["test"]["mae"] for r in rs])[0])
                  and close(sv["r2"][0], mean_sd([r["test"]["r2"] for r in rs])[0]))
+    if s.get("accuracy"):
+        acc_ok = True
+        for a in s["accuracy"]:
+            mine = [cls(r["test_predictions"]) for _, r in present[a["variant"]]]
+            acc_ok &= all(close(a[k], np.mean([x[k] for x in mine])) for k in ("accuracy", "precision", "recall", "f1"))
+        au.check("saved ablation accuracy table (dashboard, report, slides) recomputed with scikit-learn", acc_ok)
     b = [r for _, r in present["B_q_lstm"]]
     b0 = mean_sd([r["ablation"]["rmse_ablated"] for r in b])
     sb0 = next(x for x in s["rows"] if x["variant"] == "B0_circuits_ablated")
@@ -1096,7 +1102,7 @@ about hardware speed. No quantum speed-up is claimed from gate counts.
 # ============================================================================ cross-experiment + reproduce
 
 
-QUOTED = {"sensitivity": ("importance", "best"), "ablation": ("main", "paired", "sweeps"),
+QUOTED = {"sensitivity": ("importance", "best"), "ablation": ("main", "paired", "sweeps", "accuracy"),
           "statistics": ("table", "friedman", "accuracy"), "missing_data": ("best", "mechanisms"),
           "latin_america": ("info", "stats", "performance", "quantum_vs_classical", "cross"),
           "complexity": ("main", "theory", "sweeps")}

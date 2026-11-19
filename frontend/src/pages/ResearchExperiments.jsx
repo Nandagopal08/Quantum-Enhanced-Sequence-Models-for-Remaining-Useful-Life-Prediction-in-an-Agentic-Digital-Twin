@@ -60,6 +60,19 @@ function Ablation({ d }) {
       { key: "mae", label: "MAE", align: "right", render: (r) => ms(r.mae) }, { key: "r2", label: "R²", align: "right", render: (r) => ms(r.r2, 3) },
       { key: "params", label: "Params (circuit)", align: "right", render: (r) => `${r.params ?? "—"} (${r.quantum_params || 0})` },
       { key: "train", label: "Train s", align: "right", render: (r) => ms(r.train_s, 1) }]} /></Card>
+    {d.accuracy?.length ? (
+      <Card title={`Classification accuracy — engine fails within ${d.accuracy_horizon ?? 30} cycles (100 test engines, mean ± SD over seeds)`} className="mb-4">
+        <Table rows={d.accuracy} rowKey={(r) => r.variant} columns={[
+          { key: "description", label: "Variant" },
+          { key: "accuracy", label: "Accuracy", align: "right", render: (r) => ms([r.accuracy, r.accuracy_std], 3) },
+          { key: "precision", label: "Precision", align: "right", render: (r) => ms([r.precision, r.precision_std], 3) },
+          { key: "recall", label: "Recall", align: "right", render: (r) => ms([r.recall, r.recall_std], 3) },
+          { key: "f1", label: "F1", align: "right", render: (r) => ms([r.f1, r.f1_std], 3) },
+          { key: "auc", label: "ROC-AUC", align: "right", render: (r) => ms([r.roc_auc, r.roc_auc_std], 3) },
+          { key: "far", label: "False-alarm rate", align: "right", render: (r) => ms([r.false_alarm_rate, r.false_alarm_rate_std], 3) }]} />
+        <p className="mt-2 text-xs text-slate-500">From the same saved per-engine predictions as the RMSE table. B₀ (circuits removed at inference)
+          stores only its RMSE, so it has no accuracy row.</p>
+      </Card>) : null}
     <Card title="Paired tests (100 test engines; Holm-adjusted)" className="mb-4"><Table rows={d.comparisons} columns={[
       { key: "ab", label: "A vs B", render: (r) => `${r.a} vs ${r.b}` }, { key: "d", label: "ΔRMSE", align: "right", render: (r) => fmt.n(r.rmse_diff, 2) },
       { key: "ce", label: "95% CI engines", render: (r) => ci(r.bootstrap_ci95) }, { key: "cs", label: "95% CI seeds", render: (r) => ci(r.seed_t_ci95) },

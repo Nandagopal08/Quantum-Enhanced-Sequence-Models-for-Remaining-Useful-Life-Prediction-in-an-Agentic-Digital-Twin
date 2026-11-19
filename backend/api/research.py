@@ -80,7 +80,7 @@ def _trim(name: str, s: dict) -> dict:
     """The parts of a summary the page shows (all values exactly as saved)."""
     keep = {
         "parameter_sensitivity": ("rows", "importance", "best"),
-        "ablation_study": ("rows", "comparisons", "sweeps"),
+        "ablation_study": ("rows", "comparisons", "sweeps", "accuracy", "accuracy_horizon"),
         "statistical_analysis": ("table", "friedman", "pairs", "registry", "accuracy", "accuracy_horizon"),
         "missing_data_comparison": ("rows", "best", "complete_data_rul"),
         "latin_america_dataset_comparison": ("datasets", "statistics", "performance", "quantum_vs_classical"),

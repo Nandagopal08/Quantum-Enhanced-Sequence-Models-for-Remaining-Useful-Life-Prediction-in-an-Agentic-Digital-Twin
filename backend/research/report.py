@@ -121,6 +121,9 @@ def _abl(s, d):
             "here has attention, so attention ablations are not applicable.\n\n" + m["main"] +
             "\n**Paired tests** (100 official test engines as clusters; Holm within the family; significant = Holm p < 0.05 "
             "and both the engine-bootstrap and the seed-level CI exclude 0):\n\n" + m["paired"] +
+            ("\n**Classification accuracy** (same predictions; positive = the engine fails within "
+             f"{s.get('accuracy_horizon', 30)} cycles; mean ± SD over seeds; B₀ stores no predictions):\n\n" + m["accuracy"]
+             if m.get("accuracy") else "") +
             "\n**Circuit depth and qubit count.**\n\n" + m["sweeps"])
 
 

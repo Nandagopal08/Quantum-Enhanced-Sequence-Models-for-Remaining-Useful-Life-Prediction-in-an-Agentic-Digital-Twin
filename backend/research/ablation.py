@@ -27,6 +27,7 @@ from .common import (fmt, label, mark_latest, mean_sd, new_experiment_dir, plt, 
 from .sensitivity import spec
 
 NAME = "ablation_study"
+ACCURACY_HORIZON = 30          # classification view: engine fails within 30 cycles
 VARIANTS = {   # key: (model, overrides, description)
     "A_lstm": ("lstm", {}, "A  LSTM (standard torch.nn.LSTM, hidden 8)"),
     "A_lstm_matched": ("lstm", {"hidden": 7}, "A′ LSTM (standard, hidden 7 ≈ parameter-matched)"),
@@ -125,11 +126,25 @@ def analyse(main_res: dict, sweep_res: dict, config: dict, out: Path) -> dict:
               "params (circuit)": f"{r['params']} ({r['quantum_params']})", "train s": fmt(r["train_s"][0], d=0),
               "infer ms/100": fmt(r["infer_ms"][0], d=1)} for r in sweep_rows]
     md_sweep = save_table(out, "ablation_depth_qubits", sdisp, [(k, k) for k in sdisp[0]] if sdisp else None)
+    # classification view of the same predictions (engine fails within 30 cycles); B0 stores no predictions
+    from ..quantum_models.seq_experiments import rul_accuracy_table
+    accuracy = rul_accuracy_table({k: {str(r["seed"]): r["test_predictions"] for r in rs if r} for k, rs in main_res.items()
+                                   if any(rs)}, horizon=ACCURACY_HORIZON)
+    order = list(VARIANTS)
+    accuracy = sorted(({**{k: v for k, v in a.items() if k != "model"}, "variant": a["model"],
+                        "description": VARIANTS[a["model"]][2]} for a in accuracy),
+                      key=lambda a: order.index(a["variant"]))
+    adisp = [{"variant": a["description"], "accuracy": fmt(a["accuracy"], a["accuracy_std"], 3),
+              "precision": fmt(a["precision"], a["precision_std"], 3), "recall": fmt(a["recall"], a["recall_std"], 3),
+              "F1": fmt(a["f1"], a["f1_std"], 3), "ROC-AUC": fmt(a["roc_auc"], a["roc_auc_std"], 3),
+              "false-alarm rate": fmt(a["false_alarm_rate"], a["false_alarm_rate_std"], 3)} for a in accuracy]
+    md_acc = save_table(out, "ablation_accuracy", adisp, [(k, k) for k in adisp[0]]) if adisp else ""
     figs = _plots(main_res, sweep_rows, out)
     q = next(r for r in rows if r["variant"] == "B_q_lstm")
     return {"name": NAME, "rows": [{k: v for k, v in r.items() if k != "circuit"} for r in rows], "comparisons": comps,
             "sweeps": [{k: v for k, v in r.items()} for r in sweep_rows], "figures": figs,
-            "markdown": {"main": md_main, "paired": md_comp, "sweeps": md_sweep},
+            "accuracy": accuracy, "accuracy_horizon": ACCURACY_HORIZON,
+            "markdown": {"main": md_main, "paired": md_comp, "sweeps": md_sweep, "accuracy": md_acc},
             "interpretation": _interpret(rows, comps, q)}
 
 
