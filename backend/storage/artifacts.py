@@ -1,4 +1,4 @@
-"""Saving and loading everything the project produces, always into Drive.
+"""Saving and loading everything the project produces, always into local project storage.
 
 Backend modules should use these helpers instead of writing files themselves,
 so locations and atomic-write behaviour stay consistent.
@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from .checkpoints import deserialize, resolve_format, serialize
-from .drive import drive_guard, local_scratch_dir, require_drive
+from .local import storage_guard, local_scratch_dir, require_storage
 from .fileio import atomic_write, copy_file, read_json, utc_now, write_json, write_text
 from .paths import MODEL_CATEGORIES, paths
 
@@ -72,9 +72,9 @@ def save_model(model: Any, category: str, name: str, config: Mapping | None = No
                metrics: Mapping | None = None, serializer: str = "auto", keep_history: bool = True) -> Path:
     """Save a trained model (classical, quantum or agentic) plus its config and metrics. The previous version, if
     any, is kept under ``models/<category>/_history/<name>/`` (last 5)."""
-    require_drive()
+    require_storage()
     if keep_history:
-        with drive_guard(f"Archiving previous model {category}/{name}"):
+        with storage_guard(f"Archiving previous model {category}/{name}"):
             archive_existing_model(category, name)
     fmt = resolve_format(serializer)
     filename = "model.pt" if fmt == "torch" else "model.pkl"
@@ -90,19 +90,19 @@ def save_model(model: Any, category: str, name: str, config: Mapping | None = No
 
 
 def load_model(category: str, name: str, map_location: Any = None) -> Any:
-    """Load a model directly from Drive."""
-    require_drive()
+    """Load a model from local storage."""
+    require_storage()
     info = read_json(model_dir(category, name) / "model_info.json")
     if info is None:
         raise FileNotFoundError(f"No saved model {category}/{name} in {paths.models(category)}")
-    with drive_guard(f"Loading model {category}/{name}"):
+    with storage_guard(f"Loading model {category}/{name}"):
         return deserialize(model_dir(category, name) / info["file"], info["format"], map_location)
 
 
 def list_models(category: str | None = None) -> list[dict]:
-    require_drive()
+    require_storage()
     found = []
-    with drive_guard("Listing models"):
+    with storage_guard("Listing models"):
         for cat in [category] if category else MODEL_CATEGORIES:
             base = paths.models(cat)
             if base.is_dir():
@@ -115,12 +115,12 @@ def list_models(category: str | None = None) -> list[dict]:
 
 
 def save_config(name: str, config: Mapping) -> Path:
-    require_drive()
+    require_storage()
     return write_json(paths.configuration / f"{name}.json", dict(config))
 
 
 def load_config(name: str, default: Any = None) -> Any:
-    require_drive()
+    require_storage()
     return read_json(paths.configuration / f"{name}.json", default=default)
 
 
@@ -129,7 +129,7 @@ def load_config(name: str, default: Any = None) -> Any:
 
 def save_dataframe(df, path: Path, fmt: str = "auto") -> Path:
     """Write a pandas DataFrame as Parquet (when pyarrow is installed) or CSV."""
-    require_drive()
+    require_storage()
     path = Path(path)
     if fmt == "auto":
         fmt = "parquet" if importlib.util.find_spec("pyarrow") else "csv"
@@ -142,9 +142,9 @@ def save_dataframe(df, path: Path, fmt: str = "auto") -> Path:
 def load_dataframe(path: Path):
     import pandas as pd
 
-    require_drive()
+    require_storage()
     path = Path(path)
-    with drive_guard(f"Reading {path}"):
+    with storage_guard(f"Reading {path}"):
         if not path.exists():
             for suffix in (".parquet", ".csv"):
                 if path.with_suffix(suffix).exists():
@@ -187,12 +187,12 @@ def save_result(area: str, name: str, data: Any) -> Path:
     Areas: simulation_results, equipment_states, evaluation_metrics, comparison_reports,
     qaoa_results, maintenance_schedules, shap, counterfactuals, reports, configuration, ...
     """
-    require_drive()
+    require_storage()
     if hasattr(data, "to_csv"):
         return save_dataframe(data, paths.area(area) / name)
     target = paths.area(area) / f"{name}.json"
     if area in HISTORY_AREAS:
-        with drive_guard(f"Archiving previous {target.name}"):
+        with storage_guard(f"Archiving previous {target.name}"):
             archive_existing_file(target)      # never silently lose an earlier report
     return write_json(target, data)
 
@@ -203,13 +203,13 @@ def save_metrics(run_name: str, metrics: Mapping) -> Path:
 
 def save_figure(fig, name: str, area: str = "visualizations", dpi: int = 150) -> Path:
     """Save a matplotlib figure as PNG."""
-    require_drive()
+    require_storage()
     path = paths.area(area) / f"{name}.png"
     return atomic_write(path, lambda tmp: fig.savefig(tmp, dpi=dpi, bbox_inches="tight", format="png"))
 
 
 def save_report(name: str, text: str, suffix: str = ".md") -> Path:
-    require_drive()
+    require_storage()
     return write_text(paths.reports / f"{name}{suffix}", text)
 
 
@@ -220,23 +220,23 @@ class ExperimentLogger:
     """
 
     def __init__(self, run_name: str, config: Mapping | None = None):
-        require_drive()
+        require_storage()
         self.run_name = run_name
         self.path = paths.area("training_logs") / f"{run_name}.jsonl"
-        with drive_guard("Creating training log"):
+        with storage_guard("Creating training log"):
             self.path.parent.mkdir(parents=True, exist_ok=True)
         if config is not None:
             save_result("training_logs", f"{run_name}_config", dict(config))
 
     def log(self, **record: Any) -> None:
         line = json.dumps({"time": utc_now(), **record}, default=str)
-        with drive_guard(f"Writing {self.path}"), open(self.path, "a", encoding="utf-8") as fh:
+        with storage_guard(f"Writing {self.path}"), open(self.path, "a", encoding="utf-8") as fh:
             fh.write(line + "\n")
             fh.flush()
             os.fsync(fh.fileno())
 
     def records(self) -> list[dict]:
-        with drive_guard(f"Reading {self.path}"):
+        with storage_guard(f"Reading {self.path}"):
             if not self.path.exists():
                 return []
             return [json.loads(l) for l in self.path.read_text(encoding="utf-8").splitlines() if l.strip()]

@@ -1,0 +1,7 @@
+{
+  "experiment": "statistical_analysis",
+  "models": ["q_lstm", "q_transformer", "q_cnn_lstm", "c_lstm", "c_transformer", "c_cnn_lstm", "lstm", "gru", "ridge", "random_forest"],
+  "seeds": [42, 43, 44, 45, 46],
+  "n_boot": 2000,
+  "notes": "Seeds 42-44 of the six quantum/twin models reproduce the published benchmark exactly (same code, single-thread)."
+}

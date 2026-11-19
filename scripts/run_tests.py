@@ -1,5 +1,5 @@
 """Run the backend (pytest) and frontend (vitest) test suites. The backend tests use synthetic fixtures in a
-temporary development-mode project, so they never touch Google Drive or the real data.
+temporary local project folder, so they never touch the real datasets, models or results.
 
     python scripts/run_tests.py [--backend-only] [-- -k qseq]
 """

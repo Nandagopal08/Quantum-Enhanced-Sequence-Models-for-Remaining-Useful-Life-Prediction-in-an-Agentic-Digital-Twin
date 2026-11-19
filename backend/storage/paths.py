@@ -1,4 +1,4 @@
-"""Named Drive paths, so every backend module resolves locations the same way."""
+"""Named local storage paths, so every backend module resolves locations the same way (see backend.config)."""
 
 from __future__ import annotations
 
@@ -10,20 +10,20 @@ MODEL_CATEGORIES = ("classical_ai", "quantum_ai", "agentic_ai")
 
 # Short names for result areas, used by backend.storage.artifacts.save_result.
 RESULT_AREAS = {
-    "features": "datasets/features",
-    "dataset_reports": "datasets/dataset_reports",
-    "simulation_results": "digital_twin/simulation_results",
-    "equipment_states": "digital_twin/equipment_states",
-    "training_logs": "experiments/training_logs",
-    "evaluation_metrics": "experiments/evaluation_metrics",
-    "comparison_reports": "experiments/comparison_reports",
-    "qaoa_results": "optimization/qaoa_results",
-    "maintenance_schedules": "optimization/maintenance_schedules",
-    "shap": "explainability/shap",
-    "counterfactuals": "explainability/counterfactuals",
-    "visualizations": "visualizations",
+    "features": "datasets/processed/features",
+    "dataset_reports": "datasets/metadata",
+    "simulation_results": "results/digital_twin/simulation_results",
+    "equipment_states": "results/digital_twin/equipment_states",
+    "training_logs": "logs/training",
+    "evaluation_metrics": "results/evaluation_metrics",
+    "comparison_reports": "results/comparison_reports",
+    "qaoa_results": "results/optimization/qaoa_results",
+    "maintenance_schedules": "results/optimization/maintenance_schedules",
+    "shap": "results/explainability/shap",
+    "counterfactuals": "results/explainability/counterfactuals",
+    "visualizations": "results/visualizations",
     "reports": "reports",
-    "configuration": "configuration",
+    "configuration": "configs",
 }
 
 
@@ -59,7 +59,7 @@ class ProjectPaths:
         return self.processed(dataset) / "cleaned"
 
     def features(self, dataset: str | None = None) -> Path:
-        base = self.datasets / "features"
+        base = self.datasets / "processed" / "features"
         return base / dataset if dataset else base
 
     def splits(self, dataset: str) -> Path:
@@ -67,7 +67,7 @@ class ProjectPaths:
 
     @property
     def dataset_reports(self) -> Path:
-        return self.datasets / "dataset_reports"
+        return self.datasets / "metadata"
 
     @property
     def dataset_metadata_file(self) -> Path:
@@ -80,7 +80,8 @@ class ProjectPaths:
         return self.root / "models" / category
 
     def checkpoints(self, category: str, run_name: str) -> Path:
-        return self.models(category) / run_name / "checkpoints"
+        self.models(category)                       # validates the category
+        return self.root / "checkpoints" / category / run_name
 
     # everything else
     def area(self, name: str) -> Path:
@@ -91,7 +92,19 @@ class ProjectPaths:
 
     @property
     def configuration(self) -> Path:
-        return self.root / "configuration"
+        return self.root / "configs"
+
+    @property
+    def logs(self) -> Path:
+        return self.root / "logs"
+
+    @property
+    def results(self) -> Path:
+        return self.root / "results"
+
+    @property
+    def database(self) -> Path:
+        return self.results / "qadt.db"
 
     @property
     def reports(self) -> Path:

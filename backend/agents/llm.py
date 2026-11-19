@@ -39,20 +39,65 @@ def llm_status(settings: dict | None = None) -> dict:
         ok = bool(os.environ.get("OPENAI_API_KEY"))
         return {"provider": "openai", "available": ok, "model": cfg["model"],
                 "detail": "OPENAI_API_KEY set" if ok else "OPENAI_API_KEY not set"}
-    key = f"{cfg['base_url']}|{cfg['model']}"
+    want = cfg["model"]
+    key = f"{cfg['base_url']}|{want}"
     cached = _health_cache.get(key)
     if cached and time.time() - cached[0] < 30:
-        return {"provider": "ollama", "available": cached[1], "model": cfg["model"], "detail": cached[2]}
+        return dict(cached[1])
     try:
         with urllib.request.urlopen(f"{cfg['base_url'].rstrip('/')}/api/tags", timeout=2) as r:
-            tags = [m["name"] for m in json.load(r).get("models", [])]
-        want = cfg["model"]
-        ok = want in tags or f"{want}:latest" in tags or want.removesuffix(":latest") in tags
-        detail = "model available" if ok else f"model {want!r} not pulled (have: {', '.join(tags[:6])})"
+            models = json.load(r).get("models", [])
+        resolved, detail = resolve_ollama_model(want, models)
     except Exception as exc:
-        ok, detail = False, f"Ollama not reachable at {cfg['base_url']} ({exc.__class__.__name__})"
-    _health_cache[key] = (time.time(), ok, detail)
-    return {"provider": "ollama", "available": ok, "model": cfg["model"], "detail": detail}
+        resolved, detail = None, (f"Ollama not reachable at {cfg['base_url']} ({exc.__class__.__name__}); start it "
+                                  "with `ollama serve` (or open the Ollama app)")
+    out = {"provider": "ollama", "available": resolved is not None, "model": resolved or want,
+           "requested_model": want, "alias_used": bool(resolved and resolved != want), "detail": detail}
+    _health_cache[key] = (time.time(), out)
+    return dict(out)
+
+
+_SIZE_TAG = re.compile(r"^(\d+(?:\.\d+)?)([bm])$", re.I)
+
+
+def _param_size(text: str | None) -> float | None:
+    """'8.0B' / '8b' → 8.0 (billions); '360M' / '360m' → 0.36; anything else → None."""
+    m = _SIZE_TAG.match((text or "").strip().lower())
+    if not m:
+        return None
+    return float(m.group(1)) * (1.0 if m.group(2).lower() == "b" else 0.001)
+
+
+def resolve_ollama_model(want: str, models: list[dict]) -> tuple[str | None, str]:
+    """Pick the installed Ollama model for the configured name ``want`` — never a different model.
+
+    1. exact name, or the same name with/without the implicit ``:latest`` tag;
+    2. a *size tag* (e.g. ``llama3.1:8b``) is satisfied by another tag of the same model family (e.g.
+       ``llama3.1:latest``) only if Ollama reports the same parameter size for it (and, if several tags qualify, they
+       are the same model file / digest). The alias is reported, not hidden;
+    3. otherwise the model is unavailable, with a message listing what is installed and how to fix it.
+    """
+    names = [m.get("name", "") for m in models]
+    base, _, tag = want.partition(":")
+    for cand in (want, f"{want}:latest" if not tag else None, base if tag == "latest" else None):
+        if cand and cand in names:
+            return cand, f"model {cand} available"
+    size = _param_size(tag) if tag else None
+    if size is not None:
+        same = [m for m in models if m.get("name", "").partition(":")[0] == base
+                and _param_size((m.get("details") or {}).get("parameter_size")) is not None
+                and abs(_param_size(m["details"]["parameter_size"]) - size) <= 0.1 * size]
+        digests = {m.get("digest") for m in same}
+        if same and len(digests) == 1:
+            pick = sorted(m["name"] for m in same)[0]
+            return pick, (f"requested {want} is installed as {pick} (same model family {base}, "
+                          f"{same[0]['details']['parameter_size']} parameters); using {pick}")
+        if len(digests) > 1:
+            return None, (f"{want} is ambiguous: several different {base} models of that size are installed "
+                          f"({', '.join(sorted(m['name'] for m in same))}); set QADT_LLM_MODEL to one of them")
+    have = ", ".join(sorted(names)) or "none"
+    return None, (f"model {want!r} is not installed (installed: {have}). Run `ollama pull {want}` or set "
+                  "QADT_LLM_MODEL (or System Settings → LLM model) to an installed model")
 
 
 def get_chat_model(settings: dict | None = None):
@@ -68,7 +113,7 @@ def get_chat_model(settings: dict | None = None):
                           base_url=os.environ.get("OPENAI_BASE_URL") or None)
     from langchain_ollama import ChatOllama
 
-    return ChatOllama(model=cfg["model"], base_url=cfg["base_url"], temperature=cfg["temperature"],
+    return ChatOllama(model=status["model"], base_url=cfg["base_url"], temperature=cfg["temperature"],
                       client_kwargs={"timeout": cfg["timeout_seconds"]})
 
 

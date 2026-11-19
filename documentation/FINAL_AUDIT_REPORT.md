@@ -1,4 +1,9 @@
-# Final audit report — 2026-11-06
+# Final audit report — 2026-11-06 to 2026-11-08
+
+> **Note (2026-11-09):** this report predates the conversion to fully local storage. Paths such as
+> `.dev_storage/experiments/comparison_reports/…` now live under the project folder (e.g.
+> `results/comparison_reports/…`); Colab / Google Drive steps mentioned here no longer apply. See
+> [LOCAL_MIGRATION_REPORT.md](LOCAL_MIGRATION_REPORT.md) for the mapping.
 
 Companion to the initial audit [AUDIT_REPORT.md](AUDIT_REPORT.md) (written before any change). Everything below was
 executed on the build machine (macOS, Python 3.12.2, CPU only) in `development` storage mode unless stated otherwise.
@@ -38,7 +43,7 @@ No model architecture, training procedure or hyper-parameter was changed. The on
 | M9 | Medium | Qiskit check forward-only | — | Gradients (parameter shift vs autograd), mapping, edge cases, mean error; all models, 5 batch types | `qiskit_backend.py`, `workflows.py` | `test_qiskit_matches_pennylane_*`, `test_qiskit_detects_a_wrong_circuit` → pass; §5 |
 | M10 | Medium | Missing metrics/time/circuit info; no recomputation tool | — | Summary fields + `scripts/verify_results.py` | `seq_experiments.py`, `scripts/` | §3 |
 | M11 | Medium | Drive never validated | No Colab available | `scripts/validate_colab_drive.py` (two phases around a real restart) | `scripts/` | Code path 13/13 in development mode; **real Drive: not run (no Colab here)** |
-| M12 | Medium | Agent edge cases untested | — | 7 new tests | `tests/test_qseq.py` | all pass |
+| M12 | Medium | Agent edge cases untested | — | 9 new tests (incl. bounded retry loop) | `tests/test_qseq.py` | all pass |
 | L1 | Low | `catboost_info/` in project root | CatBoost default | `allow_writing_files=False` | `classical_models/rul.py` | — |
 | L2 | Low | Unused `_lock` | Leftover | Removed | `agents/runner.py` | suite passes |
 | L4 | Low | Hard-coded runtime hint; missing metrics in UI | — | Values derived from report; "unavailable" states; circuit/CI/Qiskit panels | `QuantumSequenceLab.jsx` | `quantumSequenceLab.test.jsx` → pass |
@@ -54,4 +59,38 @@ tunnel-related line captured was cloudflared's error referencing `api.trycloudfl
 request failed; all processes were stopped within minutes, and the random one-time tokens died with them. No further
 real tunnels were started; the fixed logic was tested with fake binaries.
 
-<!-- RESULTS -->
+### Issues found after the first draft of this report
+
+| ID | Sev. | Issue | Root cause | Fix | Files | Test → outcome |
+|---|---|---|---|---|---|---|
+| N3 | High | Downstream-RUL numbers could not be recomputed independently | Only the first seed's models were saved and per-seed downstream values were aggregated away | Models saved for every seed (`…_s<seed>`); per-seed downstream rows in `qseq_raw`; verifier re-runs every saved model; shared `evaluation_masks()` guarantees identical masks | `seq_experiments.py`, `verify_results.py` | rerun 2 + verifier: 1,620 downstream values recomputed, difference 0 |
+| N4 | Medium | Benchmark training/inference times invalid | The machine slept during rerun 2 (one seed shows 5,702 s); rerun 1 shared the CPU; Low Power Mode halves speed | Times no longer taken from the benchmark clock; new `scripts/time_models.py` measures per-epoch and inference times and records power state; docs report same-session quantum/twin ratios | `scripts/time_models.py`, `generate_docs.py` | measured twice; the run that crossed a power-mode change was discarded |
+| N5 | Medium | `/api/health` (open without a token) returned absolute storage paths | Health exposes the storage block | With a token, health returns only mode/mounted/instructions | `api/system.py` | `test_health_hides_paths_when_token_is_set` → pass |
+| N6 | Low | Docs generator text lost a script name | Unquoted shell heredoc substituted backticks (my editing error) | Restored; regenerated documents checked | `generate_docs.py` | grep check |
+| R1 | Change (requested) | Six-agent missing-data workflow | User asked for a single agent | One LangGraph agent with six internal steps, same tools/rules/outputs, retry loop hard-bounded by `max_attempts` | `agents/missing_data/graph.py`, frontend, docs | agent tests + 17 live scenarios → pass |
+| R2 | Change (requested) | No accuracy table | RUL is regression | "Fails within 30 cycles" accuracy/precision/recall/F1/ROC-AUC/false alarms and ±10/±20-cycle hit rates, from the per-engine predictions of every seed; verified against scikit-learn | `seq_experiments.py`, API, page, docs | unit test + verifier → pass |
+| R3 | Change (requested) | Agent-only frontend | User wants to test only the agent | `run_backend.py --agent-only`: single agent page; API allow-list (everything else 404); readiness endpoint | `main.py`, `api/qseq.py`, `AgentOnly.jsx`, `MissingDataAgent.jsx` | backend + frontend tests, live check → pass |
+
+## 3. Final status
+
+| Area | Status |
+|---|---|
+| Tests | 91 backend + 22 frontend pass; compileall and `pip check` clean; 0 notebooks ([FINAL_TEST_REPORT.md](FINAL_TEST_REPORT.md)) |
+| Results | published run verified 16/16 and **bit-identical across three runs** ([FINAL_REPRODUCIBILITY_REPORT.md](FINAL_REPRODUCIBILITY_REPORT.md)); `RESULTS.md` regenerated from it only after verification ([FINAL_VERIFIED_RESULTS.md](FINAL_VERIFIED_RESULTS.md)) |
+| Exposed services | none public; only a localhost server the user started |
+| Open | real Colab/Drive validation; real tunnel; real LLM; earlier (pre-audit) experiments not re-run ([FINAL_RESEARCH_LIMITATIONS.md](FINAL_RESEARCH_LIMITATIONS.md)) |
+
+## 4. Readiness decision
+
+| Dimension | Decision | Reason |
+|---|---|---|
+| 1. Engineering readiness | **Ready (local / development)** | All critical, high and medium issues fixed and tested; 113 automated tests; Python-only backend; pipeline runs end to end and resumes; reports and models versioned |
+| 2. Experimental reproducibility | **Ready** | Every quantum-sequence number reproduced bit-for-bit in three runs and recomputed independently from raw predictions and from re-run saved models; scripts and seeds documented. Wall-clock times are the exception and are reported from a separate measurement |
+| 3. Research validity | **Valid with stated limits** | Fair paired design (same-size twins, same data, same budget), conservative statistics, circuit ablation proves the circuits are used. Conclusions are limited: one dataset (FD001), 3 seeds, simulated missingness, noiseless simulators, one training budget. **No quantum advantage**: no quantum model is significantly better than its twin |
+| 4. Security readiness | **Ready for local use and short private tunnels** | Traversal, auth, settings, upload, extraction, headers, CORS, error leakage, tunnel failure and agent-only allow-list all fixed and tested. Residual: the tunnel link is a bearer secret, no rate limiting, no user accounts — not suitable for open/multi-user exposure |
+| 5. Deployment readiness | **Not ready (Colab/Drive unverified)** | The required persistent store (Google Drive in Colab) has never been exercised. Run `scripts/validate_colab_drive.py --phase write`, restart the runtime, then `--phase verify`, plus one full `run_pipeline.py` in Colab, before calling the project deployable |
+
+**Overall: not declared complete.** Everything that could be validated on this machine is validated. The critical
+deployment item, Google Colab / Google Drive persistence, remains unverified and must be run by the user (commands
+in [HOW_TO_RUN.md](../HOW_TO_RUN.md), "Validate Google Drive persistence").
+

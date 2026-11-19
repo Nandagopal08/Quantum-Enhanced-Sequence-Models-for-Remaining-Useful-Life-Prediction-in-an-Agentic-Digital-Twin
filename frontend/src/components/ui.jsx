@@ -117,7 +117,7 @@ export function Loading({ label = "Loading…" }) {
 export function ErrorBox({ error, code, onRetry }) {
   if (!error) return null;
   const hint = {
-    drive_not_mounted: "Mount Google Drive (see Storage Management) and reload.",
+    storage_unavailable: "Local storage is not usable (see Storage Management), then reload.",
     model_not_trained: "Train a model on the Model Training page first.",
     dataset_not_ready: "Download and extract the dataset on the Dataset Management page.",
   }[code];

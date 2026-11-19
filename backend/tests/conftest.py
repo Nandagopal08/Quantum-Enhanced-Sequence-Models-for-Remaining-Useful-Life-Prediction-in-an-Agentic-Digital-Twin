@@ -1,4 +1,4 @@
-"""Session fixture: a throw-away development-mode project with small synthetic datasets written in the
+"""Session fixture: a throw-away local project folder with small synthetic datasets written in the
 exact C-MAPSS and IMS file formats. They exercise the code paths only; reported research results come
 from the real NASA data, never from these fixtures."""
 
@@ -88,10 +88,10 @@ def _isolate_storage_config(request):
 def project(tmp_path_factory):
     from backend import config
     from backend.storage import prepare_datasets
-    from backend.storage.drive import ensure_project_structure
+    from backend.storage.local import ensure_project_structure
 
     root = tmp_path_factory.mktemp("qadt_project")
-    _ACTIVE_PROJECT.update(project_root=root, storage_mode="development", local_scratch=root / "_scratch")
+    _ACTIVE_PROJECT.update(project_root=root, storage_mode="local", local_scratch=root / "_scratch")
     config.configure(**_ACTIVE_PROJECT)
     ensure_project_structure()
     rng = np.random.default_rng(0)

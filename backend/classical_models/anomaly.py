@@ -71,18 +71,24 @@ def _windows(X: np.ndarray, w: int) -> np.ndarray:
 def _train_torch_ae(net, data: np.ndarray, epochs: int, seed: int) -> None:
     import torch
 
+    from ..device import classical_device
+
     torch.manual_seed(seed)
+    dev = classical_device()
+    net.to(dev)
     opt = torch.optim.Adam(net.parameters(), lr=1e-3)
-    t = torch.from_numpy(data.astype(np.float32))
+    t = torch.from_numpy(data.astype(np.float32)).to(dev)
     for _ in range(epochs):
         net.train()
-        perm = torch.randperm(len(t))
+        perm = torch.randperm(len(t))            # CPU generator: same order on every device
         for i in range(0, len(t), 64):
-            b = t[perm[i:i + 64]]
+            b = t[perm[i:i + 64].to(dev)]
             opt.zero_grad()
             loss = ((net(b) - b) ** 2).mean()
             loss.backward()
             opt.step()
+    net.device_used = dev
+    net.to("cpu")                                # saved models are CPU models
 
 
 def detection_lead_time(df: pd.DataFrame, scores: np.ndarray, threshold: float, consecutive: int = 3) -> dict:

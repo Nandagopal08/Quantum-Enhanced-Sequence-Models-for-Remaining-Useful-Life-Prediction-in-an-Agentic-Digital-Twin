@@ -10,3 +10,13 @@ dist/
 catboost_info/
 .pytest_cache/
 backups/
+
+# local storage (datasets, trained models, checkpoints, logs, results) — large and machine-generated
+/datasets/
+/models/
+/checkpoints/
+/logs/
+/results/
+/reports/
+/configs/
+/.scratch/

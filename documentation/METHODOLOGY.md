@@ -34,7 +34,7 @@ The two datasets keep separate pipelines because they have different signals and
 ## 2. Classical models
 
 - RUL: Random Forest, XGBoost, LightGBM, CatBoost (early stopping on validation engines), LSTM, GRU, CNN-LSTM,
-  Transformer encoder (Adam, ReduceLROnPlateau, early stopping, per-epoch Drive checkpoints).
+  Transformer encoder (Adam, ReduceLROnPlateau, early stopping, per-epoch checkpoints in `checkpoints/`).
 - Uncertainty: σ = std of validation residuals; 90 % split-conformal interval from validation absolute errors.
   Probability of failure within h cycles = Φ((h − RUL̂)/σ). It is evaluated as a classifier against
   `RUL_true ≤ h` (ROC-AUC, precision, recall, F1, Brier score).
@@ -110,7 +110,7 @@ until an engineer approves or rejects them in the UI; approvals create work orde
 - **Results so far are on FD001 only.** The pipeline supports FD002–FD004, but they have not been trained or
   reported yet.
 - **Paused agent runs** live in an in-memory checkpointer and expire if the API restarts (marked `expired`).
-- **SQLite on Drive** is safe for a single API process only. Use PostgreSQL (`QADT_DATABASE_URL`) for more.
+- **SQLite (`results/qadt.db`)** is safe for a single API process only. Use PostgreSQL (`QADT_DATABASE_URL`) for more.
 - **Development mode** (`QADT_STORAGE_MODE=development`) stores data locally, for testing only. The UI shows
   a warning banner whenever it is active.
 

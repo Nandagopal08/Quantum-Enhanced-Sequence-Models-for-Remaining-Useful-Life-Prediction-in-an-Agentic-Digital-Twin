@@ -25,9 +25,9 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from backend import config  # noqa: E402
-from backend.storage import datasets, drive  # noqa: E402
+from backend.storage import datasets, local  # noqa: E402
 from backend.storage import (  # noqa: E402
-    CheckpointManager, DriveDisconnectedError, DriveNotMountedError, DatasetIntegrityError,
+    CheckpointManager, StorageUnavailableError, DatasetIntegrityError,
     DatasetNotReadyError, ExperimentLogger, download_dataset, extract_dataset, load_metadata,
     load_model, prepare_datasets, require_dataset, save_model, setup_storage, storage_report,
     verify_dataset,
@@ -113,12 +113,8 @@ class StorageTestCase(unittest.TestCase):
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.mount = self.tmp / "drive"
-        (self.mount / "MyDrive").mkdir(parents=True)
-        config.configure(project_root=self.mount / "MyDrive" / "QADT", drive_mount=self.mount,
-                         local_scratch=self.tmp / "scratch")
-        self.mount_patch = mock.patch.object(drive, "_is_mount_point", lambda p: Path(p) == self.mount)
-        self.mount_patch.start()
+        self.root = self.tmp / "QADT"
+        config.configure(project_root=self.root, storage_mode="local", local_scratch=self.tmp / "scratch")
         self.sleep_patch = mock.patch.object(datasets.time, "sleep", lambda _seconds: None)
         self.sleep_patch.start()
         self.server.drop_after = None
@@ -126,7 +122,6 @@ class StorageTestCase(unittest.TestCase):
         self.orig_specs = dict(datasets.DATASETS)
 
     def tearDown(self):
-        self.mount_patch.stop()
         self.sleep_patch.stop()
         datasets.DATASETS.clear()
         datasets.DATASETS.update(self.orig_specs)
@@ -142,33 +137,67 @@ class StorageTestCase(unittest.TestCase):
         return [r for r in self.server.requests if r["method"] == "GET"]
 
 
-class DriveTests(StorageTestCase):
+class LocalStorageTests(StorageTestCase):
     def test_setup_creates_full_structure(self):
         paths = setup_storage()
         for rel in config.PROJECT_DIRS:
             self.assertTrue((paths.root / rel).is_dir(), rel)
+        for rel in ("datasets/raw", "datasets/processed", "datasets/metadata", "models", "checkpoints", "logs",
+                    "results", "reports", "configs"):
+            self.assertTrue((paths.root / rel).is_dir(), rel)
 
-    def test_not_mounted_raises_with_instructions(self):
-        self.mount_patch.stop()
+    def test_unwritable_root_raises_with_instructions(self):
+        locked = self.tmp / "locked"
+        locked.mkdir()
+        locked.chmod(0o500)                     # read + execute only
         try:
-            with self.assertRaises(DriveNotMountedError) as ctx:
+            config.configure(project_root=locked / "QADT")
+            with self.assertRaises(StorageUnavailableError) as ctx:
                 download_dataset("cmapss")
-            self.assertIn("drive.mount('/content/drive')", str(ctx.exception))
-            self.assertFalse((self.mount / "MyDrive" / "QADT").exists(), "must not create local fallback data")
+            self.assertIn("QADT_PROJECT_ROOT", str(ctx.exception))
+            self.assertFalse((locked / "QADT").exists(), "nothing may be written when storage is unusable")
         finally:
-            self.mount_patch.start()
+            locked.chmod(0o700)
 
-    def test_root_outside_drive_is_rejected(self):
-        config.configure(project_root=self.tmp / "local_only")
-        with self.assertRaises(DriveNotMountedError) as ctx:
-            setup_storage()
-        self.assertIn("not inside the Google Drive mount", str(ctx.exception))
+    def test_disk_errors_become_storage_errors(self):
+        for code, text in ((errno.ENOSPC, "disk is full"), (errno.EROFS, "read-only")):
+            with self.assertRaises(StorageUnavailableError) as ctx:
+                with local.storage_guard("writing a checkpoint"):
+                    raise OSError(code, "simulated")
+            self.assertIn(text, str(ctx.exception))
+            self.assertIn("writing a checkpoint", str(ctx.exception))
+        with self.assertRaises(KeyError):              # unrelated errors pass through unchanged
+            with local.storage_guard("x"):
+                raise KeyError("y")
 
-    def test_disconnect_errno_becomes_reconnect_error(self):
-        with self.assertRaises(DriveDisconnectedError) as ctx:
-            with drive.drive_guard("test"):
-                raise OSError(errno.ENOTCONN, "Transport endpoint is not connected")
-        self.assertIn("force_remount=True", str(ctx.exception))
+    def test_config_is_local_only(self):
+        with mock.patch.dict(os.environ, {"QADT_STORAGE_MODE": "colab"}):
+            with self.assertRaises(ValueError) as ctx:
+                config.StorageConfig.from_env()
+            self.assertIn("no longer supported", str(ctx.exception))
+        with mock.patch.dict(os.environ, {"QADT_STORAGE_MODE": "development", "QADT_PROJECT_ROOT": "some/rel"}):
+            c = config.StorageConfig.from_env()
+            self.assertEqual(c.storage_mode, "local")
+            self.assertEqual(c.project_root, (config.REPO_ROOT / "some/rel").resolve())   # repo-relative
+        env = {k: v for k, v in os.environ.items() if k not in ("QADT_PROJECT_ROOT", "QADT_DRIVE_ROOT", "QADT_STORAGE_MODE")}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(config.StorageConfig.from_env().project_root, config.REPO_ROOT)
+        with mock.patch.dict(os.environ, {**env, "QADT_DRIVE_ROOT": str(self.tmp / "legacy")}, clear=True):
+            self.assertEqual(config.StorageConfig.from_env().project_root, (self.tmp / "legacy").resolve())
+
+    def test_layout_and_relative_metadata(self):
+        from backend.storage import paths
+
+        setup_storage()
+        self.assertEqual(paths.checkpoints("classical_ai", "r"), self.root / "checkpoints" / "classical_ai" / "r")
+        self.assertEqual(paths.area("training_logs"), self.root / "logs" / "training")
+        self.assertEqual(paths.area("comparison_reports"), self.root / "results" / "comparison_reports")
+        self.assertEqual(paths.dataset_metadata_file, self.root / "datasets" / "metadata" / "dataset_metadata.json")
+        self.assertEqual(paths.configuration, self.root / "configs")
+        datasets.update_metadata("cmapss", note="x")
+        rec = load_metadata()["cmapss"]
+        self.assertEqual(rec["zip_path"], "datasets/raw/cmapss/cmapss.zip")       # project-relative, portable
+        self.assertEqual(rec["processed_path"], "datasets/processed/cmapss")
 
 
 class DatasetTests(StorageTestCase):
@@ -246,7 +275,7 @@ class DatasetTests(StorageTestCase):
         download_dataset("cmapss")
         with self.assertRaises(DatasetIntegrityError):
             extract_dataset("cmapss")
-        self.assertFalse((self.mount / "MyDrive" / "escape.txt").exists())
+        self.assertFalse(list(self.tmp.rglob("escape.txt")), "an archive member escaped the extraction folder")
         self.assertEqual(load_metadata()["cmapss"]["extraction_status"], "failed")
 
     def test_nested_archive_removed_after_unpacking_and_not_rewritten(self):
@@ -282,7 +311,8 @@ class DatasetTests(StorageTestCase):
         self.assertFalse(result["ready"])
         self.assertEqual(result["extraction_status"], "partial")
         entry = load_metadata()["ims_bearings"]["nested_archives"][0]
-        self.assertIn("apt-get -qq install -y unrar", entry["error"])
+        self.assertIn("no RAR extractor available", entry["error"])
+        self.assertIn("bsdtar", entry["error"])                       # tells macOS users what to use
         self.assertTrue((Path(result["processed_path"]) / "IMS" / "1st_test.rar").exists(),
                         "a failed nested archive must be kept so it can be retried")
 

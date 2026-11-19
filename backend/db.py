@@ -1,7 +1,7 @@
-"""Experiment database (SQLAlchemy). SQLite in Drive by default; PostgreSQL via QADT_DATABASE_URL.
+"""Experiment database (SQLAlchemy). SQLite in results/qadt.db by default; PostgreSQL via QADT_DATABASE_URL.
 
-SQLite on Google Drive's FUSE mount uses rollback journaling (WAL needs shared memory the mount does
-not provide). One API process should own the database at a time.
+SQLite uses rollback journaling, which is safe on any local or network file system. One API process should own
+the database at a time.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from typing import Any
 from sqlalchemy import JSON, Column, Float, MetaData, String, Table, Text, create_engine, event, insert, select, update
 from sqlalchemy.engine import Engine
 
-from .storage import paths, require_drive
+from .storage import paths, require_storage
 
 metadata = MetaData()
 
@@ -48,8 +48,8 @@ def _url() -> str:
     url = os.environ.get("QADT_DATABASE_URL")
     if url:
         return url
-    require_drive()
-    db_path = paths.root / "experiments" / "qadt.db"
+    require_storage()
+    db_path = paths.database
     db_path.parent.mkdir(parents=True, exist_ok=True)
     return f"sqlite:///{db_path}"
 

@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from ..events import bus, sse_format
 from ..services.fleet import AssetNotFound, ModelNotTrained
-from ..storage import DatasetNotReadyError, DriveNotMountedError, paths
+from ..storage import DatasetNotReadyError, StorageUnavailableError, paths
 from ..storage.fileio import read_json
 
 log = logging.getLogger("qadt.api")
@@ -22,7 +22,7 @@ def redact(message: str) -> str:
     from ..config import get_config
 
     cfg = get_config()
-    for path, label in ((cfg.project_root, "<project>"), (cfg.local_scratch, "<scratch>"), (cfg.drive_mount, "<drive>")):
+    for path, label in ((cfg.local_scratch, "<scratch>"), (cfg.project_root, "<project>")):
         for variant in {str(path), str(path.expanduser().resolve()) if path else ""}:
             if variant and len(variant) > 1:
                 message = message.replace(variant, label)
@@ -34,11 +34,11 @@ def install_error_handlers(app: FastAPI) -> None:
         async def h(_req: Request, exc: Exception):
             if status >= 500:
                 log.error("%s: %s", code, exc)
-            detail = str(exc) if code == "drive_not_mounted" else redact(str(exc))   # mount help names the mount point
+            detail = redact(str(exc))
             return JSONResponse(status_code=status, content={"error": code, "detail": detail})
         return h
 
-    app.add_exception_handler(DriveNotMountedError, handler(503, "drive_not_mounted"))
+    app.add_exception_handler(StorageUnavailableError, handler(503, "storage_unavailable"))
     app.add_exception_handler(DatasetNotReadyError, handler(409, "dataset_not_ready"))
     app.add_exception_handler(ModelNotTrained, handler(409, "model_not_trained"))
     app.add_exception_handler(AssetNotFound, handler(404, "asset_not_found"))

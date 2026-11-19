@@ -12,7 +12,7 @@ from ..classical_models.anomaly import DETECTORS, train_detector
 from ..classical_models.rul import ALL_MODELS, SEQUENCE, train_rul_model
 from ..quantum_models.qml import QUANTUM_MODELS, QuantumConfig, run_experiment
 from ..services import fleet
-from ..storage import list_models, paths, require_drive
+from ..storage import list_models, paths, require_storage
 from .common import saved_results, sse
 
 router = APIRouter(prefix="/api", tags=["training"])
@@ -46,7 +46,7 @@ class QuantumRequest(BaseModel):
 
 @router.get("/models")
 def models():
-    require_drive()
+    require_storage()
     return {"available": {"rul": list(ALL_MODELS), "sequence_models": list(SEQUENCE), "anomaly": list(DETECTORS),
                           "quantum": list(QUANTUM_MODELS)},
             "trained": list_models()}
@@ -54,7 +54,7 @@ def models():
 
 @router.post("/training/rul")
 def train_rul(req: RulTrainRequest):
-    require_drive()
+    require_storage()
 
     def work(progress):
         r = train_rul_model(req.model, req.subset, req.epochs, req.seed, progress=progress)
@@ -67,7 +67,7 @@ def train_rul(req: RulTrainRequest):
 
 @router.post("/training/anomaly")
 def train_anomaly(req: AnomalyTrainRequest):
-    require_drive()
+    require_storage()
 
     def work(progress):
         r = train_detector(req.model, req.test, threshold_quantile=req.threshold_quantile, epochs=req.epochs,
@@ -80,26 +80,26 @@ def train_anomaly(req: AnomalyTrainRequest):
 
 @router.post("/quantum/run")
 def quantum_run(req: QuantumRequest):
-    require_drive()
+    require_storage()
     return jobs.submit("quantum_experiment", req.model_dump(),
                        lambda progress: run_experiment(QuantumConfig(**req.model_dump()), progress=progress))
 
 
 @router.get("/quantum/experiments")
 def quantum_experiments():
-    require_drive()
+    require_storage()
     return [r["data"] | {"saved_at": r["modified"]} for r in saved_results("comparison_reports", "quantum_vs_classical_")]
 
 
 @router.get("/jobs")
 def list_jobs(limit: int = 50, type: str | None = None, status: str | None = None):
-    require_drive()
+    require_storage()
     return db.list_rows(db.jobs, limit=limit, type=type, status=status)
 
 
 @router.get("/jobs/{job_id}")
 def get_job(job_id: str):
-    require_drive()
+    require_storage()
     row = db.get_row(db.jobs, job_id)
     if row is None:
         raise HTTPException(404, "job not found")
@@ -113,7 +113,7 @@ def job_events(request: Request):
 
 @router.get("/training/logs/{run_name}")
 def training_log(run_name: str):
-    require_drive()
+    require_storage()
     path = paths.area("training_logs") / f"{run_name}.jsonl"
     if not path.exists():
         raise HTTPException(404, f"no training log {run_name}")

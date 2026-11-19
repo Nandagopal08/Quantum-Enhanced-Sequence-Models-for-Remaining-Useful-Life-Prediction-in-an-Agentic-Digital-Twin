@@ -21,7 +21,7 @@ Generated from the FastAPI OpenAPI schema by `scripts/generate_docs.py`. Interac
 |---|---|---|
 | GET | `/api/datasets` | List Datasets |
 | POST | `/api/datasets/{name}/download` | Download |
-| POST | `/api/datasets/{name}/upload` | Upload the dataset ZIP from your computer instead of downloading it (same verification applies). |
+| POST | `/api/datasets/{name}/upload` | Upload the dataset ZIP from your computer instead of downloading it. The file must be a valid ZIP of at most |
 | GET | `/api/analysis/cmapss/{subset}` | Cmapss Eda |
 | GET | `/api/analysis/cmapss/{subset}/pipeline` | Preprocessing decisions (dropped sensors, features, unit split) — recomputed if not saved. |
 | GET | `/api/analysis/ims/{test}` | Ims Eda |
@@ -87,9 +87,12 @@ Generated from the FastAPI OpenAPI schema by `scripts/generate_docs.py`. Interac
 |---|---|---|
 | GET | `/api/qseq/models` | Models |
 | POST | `/api/qseq/benchmark` | Benchmark |
-| GET | `/api/qseq/report` | Report |
+| GET | `/api/qseq/report` | The benchmark report. ``summary`` (default) omits per-epoch training histories and per-engine predictions, |
+| GET | `/api/qseq/qiskit` | Latest Qiskit-vs-PennyLane verification (circuit-level gradients and model-level outputs). |
+| GET | `/api/qseq/agents/status` | Is the agent ready? It needs the quantum-sequence benchmark report (imputer ranking) and trained models. |
 | GET | `/api/qseq/agents/specs` | Specs |
 | POST | `/api/qseq/agents/runs` | Start Run |
 | GET | `/api/qseq/agents/runs` | Runs |
 | GET | `/api/qseq/agents/runs/{run_id}` | Run |
+| POST | `/api/qseq/agents/runs/{run_id}/rerun` | Rerun |
 | GET | `/api/qseq/agents/runs/{run_id}/events` | Run Events |

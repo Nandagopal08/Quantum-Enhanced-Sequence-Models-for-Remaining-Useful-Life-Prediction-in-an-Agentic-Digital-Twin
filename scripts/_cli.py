@@ -1,11 +1,10 @@
 """Shared command-line plumbing for the scripts: logging, storage options, error handling, JSON summaries.
 
 Every script accepts:
-    --storage-mode {colab,desktop,development}   (default: $QADT_STORAGE_MODE or colab)
-    --drive-root PATH       project folder (development: any local folder; colab/desktop: inside Drive)
-    --drive-mount PATH      Drive mount point (desktop mode: ~/Library/CloudStorage/GoogleDrive-<account>)
+    --project-root PATH     storage root (default: $QADT_PROJECT_ROOT, else the repository folder)
+    --device DEVICE         auto | cpu | mps | cuda for classical PyTorch models (default: $QADT_DEVICE or auto)
     --log-level LEVEL       DEBUG | INFO | WARNING
-    --log-file PATH         also write the log to a file (default: <project>/reports/logs/<script>.log)
+    --log-file PATH         also write the log to a file (default: <project>/logs/scripts/<script>.log)
     --summary-json PATH     write the step's result summary as JSON
 """
 
@@ -30,10 +29,10 @@ log = logging.getLogger("qadt.cli")
 
 def parser(description: str) -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=description, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    g = ap.add_argument_group("storage and logging")
-    g.add_argument("--storage-mode", choices=("colab", "desktop", "development"), default=None)
-    g.add_argument("--drive-root", default=None)
-    g.add_argument("--drive-mount", default=None)
+    g = ap.add_argument_group("storage, device and logging")
+    g.add_argument("--project-root", default=None, help="storage root (default: the repository folder)")
+    g.add_argument("--device", choices=("auto", "cpu", "mps", "cuda"), default=None,
+                   help="device for classical PyTorch models; quantum circuits always run on the CPU")
     g.add_argument("--log-level", default="INFO")
     g.add_argument("--log-file", default=None)
     g.add_argument("--summary-json", default=None)
@@ -46,10 +45,10 @@ def csv(value: str | None, cast: Callable = str) -> list | None:
 
 def configure(args: argparse.Namespace, script: str) -> None:
     """Apply storage options (before backend modules read the config) and set up logging."""
-    for flag, env in (("storage_mode", "QADT_STORAGE_MODE"), ("drive_root", "QADT_DRIVE_ROOT"),
-                      ("drive_mount", "QADT_DRIVE_MOUNT")):
-        if getattr(args, flag):
-            os.environ[env] = str(Path(getattr(args, flag)).expanduser()) if flag != "storage_mode" else getattr(args, flag)
+    if getattr(args, "project_root", None):
+        os.environ["QADT_PROJECT_ROOT"] = str(Path(args.project_root).expanduser().resolve())
+    if getattr(args, "device", None):
+        os.environ["QADT_DEVICE"] = args.device
     from backend import config
 
     config.reset_config()
@@ -58,10 +57,10 @@ def configure(args: argparse.Namespace, script: str) -> None:
     if log_file is None:
         try:
             from backend.storage import paths
-            from backend.storage.drive import is_drive_mounted
+            from backend.storage.local import require_storage
 
-            if config.get_config().storage_mode == "development" or is_drive_mounted():
-                log_file = str(paths.root / "reports" / "logs" / f"{script}.log")
+            require_storage()
+            log_file = str(paths.logs / "scripts" / f"{script}.log")
         except Exception:
             log_file = None
     if log_file:
@@ -71,25 +70,25 @@ def configure(args: argparse.Namespace, script: str) -> None:
                         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
     for noisy in ("httpx", "urllib3", "matplotlib", "PIL"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
-    log.info("%s · storage mode %s · root %s%s", script, config.get_config().storage_mode,
-             config.get_config().project_root, f" · log {log_file}" if log_file else "")
+    log.info("%s · local storage %s%s", script, config.get_config().project_root,
+             f" · log {log_file}" if log_file else "")
 
 
-def run(script: str, args: argparse.Namespace, fn: Callable[[], Any], mount: bool = True) -> int:
+def run(script: str, args: argparse.Namespace, fn: Callable[[], Any]) -> int:
     """Configure, prepare storage, run ``fn`` and translate failures into exit codes.
 
     Exit codes: 0 success · 2 storage unavailable · 3 missing prerequisite (dataset/model) · 1 other error.
     """
     configure(args, script)
     from backend.services.fleet import ModelNotTrained
-    from backend.storage import DatasetNotReadyError, DriveNotMountedError
+    from backend.storage import DatasetNotReadyError, StorageUnavailableError
     from backend.workflows import setup_storage_step
 
     t0 = time.time()
     try:
-        setup_storage_step(mount=mount)
+        setup_storage_step()
         result = fn()
-    except DriveNotMountedError as exc:
+    except StorageUnavailableError as exc:
         log.error("storage unavailable:\n%s", exc)
         return 2
     except (DatasetNotReadyError, ModelNotTrained, FileNotFoundError) as exc:

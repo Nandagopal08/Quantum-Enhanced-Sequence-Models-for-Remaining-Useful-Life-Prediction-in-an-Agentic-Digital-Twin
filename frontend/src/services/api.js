@@ -1,10 +1,10 @@
 import axios from "axios";
 
 // Same-origin "/api" in development (Vite proxy) and when served by FastAPI.
-// Set VITE_API_URL (e.g. a Colab tunnel such as https://xxxx.trycloudflare.com/api) to target another host.
+// Set VITE_API_URL (e.g. http://localhost:8001/api) to target a backend on another port or host.
 export const API_BASE = import.meta.env.VITE_API_URL || "/api";
 
-// Optional API token (required when the backend runs behind a public Colab tunnel). Opening the app with
+// Optional API token (only when the backend is started with --token). Opening the app with
 // ?token=... stores it for this browser.
 const TOKEN_KEY = "qadt_api_token";
 function readToken() {
@@ -30,6 +30,10 @@ export function errorMessage(err) {
   const d = err?.response?.data;
   if (d?.detail) return typeof d.detail === "string" ? d.detail : JSON.stringify(d.detail);
   if (err?.code === "ERR_NETWORK") return `Cannot reach the backend at ${API_BASE}. Is the FastAPI server running?`;
+  // `npm run dev` proxies /api to port 8000; when no backend is listening the proxy answers 500/502/504 with no body
+  if ([500, 502, 503, 504].includes(err?.response?.status) && !d) {
+    return "Cannot reach the backend. Start it in another terminal: python scripts/run_backend.py";
+  }
   return err?.message || String(err);
 }
 

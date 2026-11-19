@@ -1,5 +1,10 @@
 # Final research limitations
 
+> **Note (2026-11-09):** this report predates the conversion to fully local storage. Paths such as
+> `.dev_storage/experiments/comparison_reports/…` now live under the project folder (e.g.
+> `results/comparison_reports/…`); Colab / Google Drive steps mentioned here no longer apply. See
+> [LOCAL_MIGRATION_REPORT.md](LOCAL_MIGRATION_REPORT.md) for the mapping.
+
 Scope: the quantum sequence-model study (Quantum LSTM / Transformer / CNN-LSTM vs classical twins), the
 missing-data experiments, the single missing-data agent, and the wider project. Read together with
 [FINAL_VERIFIED_RESULTS.md](FINAL_VERIFIED_RESULTS.md).
@@ -64,13 +69,18 @@ missing-data experiments, the single missing-data agent, and the wider project. 
 - **Google Colab / Google Drive: not validated.** All runs used `development` storage on one macOS machine. Drive
   mounting, FUSE latency, quota and runtime restarts were never exercised. `scripts/validate_colab_drive.py`
   exists for this but was not run.
-- **Timing.** Training and inference times were measured on a shared CPU while other jobs ran. They are upper bounds
-  and are not comparable across machines.
+- **Timing.** The benchmark's own wall-clock times are invalid (the machine slept during the published run). Times
+  come from a separate measurement (`scripts/time_models.py`, Apple M4 on battery, Low Power Mode off). Absolute
+  values depend on hardware and power state; Low Power Mode alone halved the speed. Only the same-session
+  quantum/twin ratios (≈ 74× LSTM, 25× Transformer, 65× CNN-LSTM for training) should be compared.
 - **Determinism.** Results were bit-identical across three runs on this machine and software stack (PyTorch 2.15,
   PennyLane 0.45.1, NumPy as in `requirements-lock.txt`). Other CPUs, BLAS builds or library versions may differ in
   the last digits.
-- **Agent.** The missing-data agent is a deterministic tool-using LangGraph agent. The LLM, if enabled, writes only
-  the narrative, and it was tested with a fake LLM rather than a real one in this audit.
+- **Agent.** The missing-data agent is a single deterministic, tool-using LangGraph agent (merged from six agents on
+  request; same tools and rules). Its imputer choice uses benchmark rankings, so it usually picks the classical
+  Transformer twin, the measured best. The LLM, if enabled, writes only the narrative; it was tested with fake LLM
+  objects, not a real model. The agent's 90 % RUL interval is ±1.645 × the model's validation SD (about ±28
+  cycles), so it is wide and is not calibrated per engine.
 - **Earlier results not re-run.** The classical RUL models, IMS detectors, VQC/kernel/QNN and QAOA results in
   `RESULTS.md` predate this audit. Their saved reports were inventoried and backed up but not re-executed.
 

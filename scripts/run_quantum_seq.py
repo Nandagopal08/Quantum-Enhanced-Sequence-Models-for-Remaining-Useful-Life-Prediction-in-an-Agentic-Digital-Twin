@@ -16,6 +16,7 @@ ap.add_argument("--imputation-epochs", type=int, default=8)
 ap.add_argument("--n-train", type=int, default=1200)
 ap.add_argument("--rates", default="0.1,0.2,0.3,0.4,0.5")
 ap.add_argument("--quick", action="store_true", help="tiny run to check the pipeline; saves nothing")
+ap.add_argument("--retrain", action="store_true", help="replace existing trained models/reports (old versions archived)")
 a = ap.parse_args()
 
 
@@ -25,7 +26,7 @@ def main():
         return quantum_sequence_suite(a.subset, [42], csv(a.models), 1, 1, 128, missing_rates=csv(a.rates, float),
                                       save=False)
     return quantum_sequence_suite(a.subset, csv(a.seeds, int), csv(a.models), a.epochs, a.imputation_epochs, a.n_train,
-                                  missing_rates=csv(a.rates, float))
+                                  missing_rates=csv(a.rates, float), retrain=a.retrain)
 
 
 sys.exit(run("run_quantum_seq", a, main))

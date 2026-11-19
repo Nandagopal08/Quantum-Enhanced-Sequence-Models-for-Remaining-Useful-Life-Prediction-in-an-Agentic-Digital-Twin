@@ -2,7 +2,7 @@
 
 Run (from the project root):
     uvicorn backend.main:app --reload --port 8000
-Or: python scripts/run_backend.py [--tunnel]   (Colab: !python scripts/run_backend.py --tunnel prints a private link).
+Or: python scripts/run_backend.py   (listens on 127.0.0.1:8000 and serves the built dashboard).
 """
 
 from __future__ import annotations
@@ -22,8 +22,8 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .api import agents, assets, datasets, optimization, qseq, system, training
 from .api.common import install_error_handlers
-from .storage import DriveNotMountedError
-from .storage.drive import ensure_project_structure
+from .storage import StorageUnavailableError
+from .storage.local import ensure_project_structure
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("qadt.api")
@@ -41,13 +41,13 @@ async def lifespan(_app: FastAPI):
         n_jobs, n_runs, n_md = jobs.mark_interrupted(), runner.expire_stale_runs(), md_runner.mark_interrupted()
         log.info("storage ready at %s (%d interrupted job(s), %d expired run(s), %d interrupted missing-data run(s))",
                  root, n_jobs, n_runs, n_md)
-    except DriveNotMountedError as exc:
+    except StorageUnavailableError as exc:
         # Start anyway so the UI can show the mounting instructions; storage endpoints return 503.
-        log.error("Google Drive is not available — storage endpoints will return 503.\n%s", exc)
+        log.error("local storage is not available — storage endpoints will return 503.\n%s", exc)
     yield
 
 
-_TOKEN = os.environ.get("QADT_API_TOKEN")   # set when the API is exposed beyond localhost (e.g. a Colab tunnel)
+_TOKEN = os.environ.get("QADT_API_TOKEN")   # optional; set (run_backend.py --token) when listening beyond localhost
 # Browser origins allowed to call the API cross-origin (the dashboard itself is same-origin).
 _CORS = [o.strip() for o in os.environ.get(
     "QADT_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000,http://127.0.0.1:8000"
@@ -55,8 +55,8 @@ _CORS = [o.strip() for o in os.environ.get(
 
 app = FastAPI(title="Quantum Agentic Digital Twin API", version=__version__, lifespan=lifespan,
               description="Predictive maintenance with classical/quantum ML, digital twins, counterfactuals, "
-                          "QAOA scheduling and LangGraph agents. Storage: Google Drive.",
-              # with a token (public tunnel) the interactive docs and schema are not served
+                          "QAOA scheduling and LangGraph agents. Storage: local project folder.",
+              # with a token (reachable beyond localhost) the interactive docs and schema are not served
               docs_url=None if _TOKEN else "/docs", redoc_url=None if _TOKEN else "/redoc",
               openapi_url=None if _TOKEN else "/openapi.json")
 app.add_middleware(CORSMiddleware, allow_origins=_CORS, allow_methods=["GET", "POST", "PUT", "DELETE"],
@@ -75,7 +75,7 @@ async def require_token(request: Request, call_next):
         given = auth.removeprefix("Bearer ").strip() if auth.startswith("Bearer ") else request.query_params.get("token", "")
         if not _token_ok(given):
             return JSONResponse(status_code=401, content={"error": "unauthorized",
-                                                          "detail": "missing or wrong API token; open the link printed by scripts/run_backend.py --tunnel"})
+                                                          "detail": "missing or wrong API token; open the link printed by scripts/run_backend.py --token (or send Authorization: Bearer <token>)"})
     return await call_next(request)
 
 

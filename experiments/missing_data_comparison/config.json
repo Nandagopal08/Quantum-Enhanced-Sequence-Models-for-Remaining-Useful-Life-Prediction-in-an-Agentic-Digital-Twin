@@ -1,0 +1,9 @@
+{
+  "experiment": "missing_data_comparison",
+  "rates": [0.1, 0.2, 0.3, 0.4, 0.5],
+  "mechanisms": ["mcar", "mar", "block"],
+  "seeds": [42, 43, 44],
+  "max_workers": 4,
+  "n_boot": 1000,
+  "notes": "Seeds 42-44 = the seeds of the saved learned imputers and RUL models. MCAR and block masks are the published benchmark masks; MAR is new (driver = first sensor, strength 1.5). Methods: zero, mean, median, MICE, LOCF, linear, 6 learned imputers."
+}

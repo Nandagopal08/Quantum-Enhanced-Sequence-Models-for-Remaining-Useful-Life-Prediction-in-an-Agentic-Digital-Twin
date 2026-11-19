@@ -9,18 +9,18 @@ from ..agents.llm import llm_status
 from ..config import get_config
 from ..services import fleet
 from ..settings import get_settings, reset_settings, update_settings
-from ..storage import DATASETS, MOUNT_INSTRUCTIONS, is_drive_mounted, list_models, storage_report, verify_dataset
-from ..storage.drive import ensure_project_structure, require_drive
+from ..storage import DATASETS, STORAGE_HELP, storage_available, list_models, storage_report, verify_dataset
+from ..storage.local import ensure_project_structure, require_storage
 
 router = APIRouter(prefix="/api", tags=["system"])
 
 
 def _storage_info() -> dict:
     c = get_config()
-    mounted = is_drive_mounted(c)
-    return {"mode": c.storage_mode, "is_google_drive": c.is_google_drive, "mounted": mounted,
-            "project_root": str(c.project_root), "drive_mount": str(c.drive_mount),
-            "local_scratch": str(c.local_scratch), "instructions": None if mounted else MOUNT_INSTRUCTIONS}
+    available = storage_available(c)
+    return {"mode": c.storage_mode, "available": available, "persistent": True,
+            "project_root": str(c.project_root), "local_scratch": str(c.local_scratch),
+            "instructions": None if available else STORAGE_HELP}
 
 
 @router.get("/health")
@@ -29,7 +29,7 @@ def health():
 
     storage = _storage_info()
     if os.environ.get("QADT_API_TOKEN"):     # health is reachable without the token: reveal no file-system paths
-        storage = {k: storage[k] for k in ("mode", "is_google_drive", "mounted", "instructions")}
+        storage = {k: storage[k] for k in ("mode", "available", "persistent", "instructions")}
     return {"status": "ok", "version": __version__, "storage": storage, "llm": llm_status(),
             "auth_required": bool(os.environ.get("QADT_API_TOKEN")),
             "ui_mode": "agent" if os.environ.get("QADT_UI_MODE", "").lower() == "agent" else "full"}
@@ -37,7 +37,7 @@ def health():
 
 @router.get("/overview")
 def overview():
-    require_drive()
+    require_storage()
     datasets = {n: verify_dataset(n) for n in DATASETS}
     models = list_models()
     out = {"storage": _storage_info(), "llm": llm_status(), "datasets": datasets,
@@ -75,13 +75,13 @@ def storage_init():
 
 @router.get("/settings")
 def settings_get():
-    require_drive()
+    require_storage()
     return get_settings()
 
 
 @router.put("/settings")
 def settings_put(patch: dict):
-    require_drive()
+    require_storage()
     s = update_settings(patch)
     fleet.clear_caches()
     return s
@@ -89,7 +89,7 @@ def settings_put(patch: dict):
 
 @router.post("/settings/reset")
 def settings_reset():
-    require_drive()
+    require_storage()
     return reset_settings()
 
 

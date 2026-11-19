@@ -1,4 +1,4 @@
-"""Atomic file writes on Drive.
+"""Atomic file writes in local storage.
 
 Writes go to a temporary sibling file and are then moved into place with
 ``os.replace``, so a runtime that dies mid-write never leaves a truncated file
@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from .drive import drive_guard
+from .local import storage_guard
 
 
 def utc_now() -> str:
@@ -30,7 +30,7 @@ def _tmp_sibling(path: Path) -> Path:
 def atomic_write(path: Path, writer: Callable[[Path], None]) -> Path:
     """Call ``writer(tmp_path)`` then move ``tmp_path`` onto ``path``."""
     path = Path(path)
-    with drive_guard(f"Writing {path}"):
+    with storage_guard(f"Writing {path}"):
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = _tmp_sibling(path)
         try:
@@ -55,7 +55,7 @@ def write_json(path: Path, data: Any) -> Path:
 
 
 def read_json(path: Path, default: Any = None) -> Any:
-    with drive_guard(f"Reading {path}"):
+    with storage_guard(f"Reading {path}"):
         try:
             return json.loads(Path(path).read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -63,13 +63,13 @@ def read_json(path: Path, default: Any = None) -> Any:
 
 
 def copy_file(src: Path, dst: Path) -> Path:
-    """Copy a (typically local scratch) file onto Drive atomically."""
+    """Copy a (typically scratch) file into storage atomically."""
     return atomic_write(dst, lambda tmp: shutil.copyfile(src, tmp))
 
 
 def sha256_file(path: Path, chunk_size: int = 8 << 20) -> str:
     digest = hashlib.sha256()
-    with drive_guard(f"Hashing {path}"), open(path, "rb") as fh:
+    with storage_guard(f"Hashing {path}"), open(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(chunk_size), b""):
             digest.update(chunk)
     return digest.hexdigest()
@@ -81,7 +81,7 @@ def tree_stats(path: Path, include_hidden: bool = False) -> tuple[int, int]:
     Hidden files (markers and in-progress temp files) are skipped unless ``include_hidden``.
     """
     count = size = 0
-    with drive_guard(f"Scanning {path}"):
+    with storage_guard(f"Scanning {path}"):
         for root, _dirs, files in os.walk(path):
             for name in files:
                 if name.startswith(".") and not include_hidden:

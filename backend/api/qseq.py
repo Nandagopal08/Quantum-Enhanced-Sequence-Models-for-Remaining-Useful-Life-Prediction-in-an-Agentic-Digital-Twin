@@ -16,7 +16,7 @@ from ..agents.missing_data.graph import agent_specs, mermaid
 from ..missing_data import BASELINE_IMPUTERS, PATTERNS
 from ..quantum_models.qseq import SEQ_MODELS
 from ..quantum_models.seq_experiments import SeqExperimentConfig, load_report, run_benchmark
-from ..storage import require_drive
+from ..storage import require_storage
 from .common import sse
 
 router = APIRouter(prefix="/api/qseq", tags=["quantum sequence models"])
@@ -76,7 +76,7 @@ def models():
 
 @router.post("/benchmark")
 def benchmark(req: BenchmarkRequest):
-    require_drive()
+    require_storage()
     cfg = SeqExperimentConfig(subset=req.subset, models=tuple(req.models), epochs=req.epochs,
                               imputation_epochs=req.imputation_epochs, n_train=req.n_train, n_qubits=req.n_qubits,
                               layers=req.layers, missing_rates=tuple(sorted(req.missing_rates)))
@@ -93,7 +93,7 @@ def benchmark(req: BenchmarkRequest):
 def report(subset: str = "FD001", detail: Literal["summary", "full"] = "summary"):
     """The benchmark report. ``summary`` (default) omits per-epoch training histories and per-engine predictions,
     which the dashboard does not display; ``full`` returns the saved file unchanged."""
-    require_drive()
+    require_storage()
     if not re.fullmatch(r"FD00[1-4]", subset):
         raise HTTPException(422, "subset must be FD001…FD004")
     r = _cached_report(subset)
@@ -152,7 +152,7 @@ def _cached_report(subset: str) -> dict | None:
 @router.get("/qiskit")
 def qiskit_verification(subset: str = "FD001"):
     """Latest Qiskit-vs-PennyLane verification (circuit-level gradients and model-level outputs)."""
-    require_drive()
+    require_storage()
     from ..storage import paths
     from ..storage.fileio import read_json
 
@@ -167,7 +167,7 @@ def qiskit_verification(subset: str = "FD001"):
 @router.get("/agents/status")
 def agent_status(subset: str = "FD001"):
     """Is the agent ready? It needs the quantum-sequence benchmark report (imputer ranking) and trained models."""
-    require_drive()
+    require_storage()
     if not re.fullmatch(r"FD00[1-4]", subset):
         raise HTTPException(422, "subset must be FD001…FD004")
     from ..storage import list_models
@@ -189,19 +189,19 @@ def specs():
 
 @router.post("/agents/runs")
 def start_run(req: AgentRunRequest):
-    require_drive()
+    require_storage()
     return {"run_id": md_runner.start_run(req.model_dump())}
 
 
 @router.get("/agents/runs")
 def runs(limit: int = 30):
-    require_drive()
+    require_storage()
     return md_runner.list_runs(limit)
 
 
 @router.get("/agents/runs/{run_id}")
 def run(run_id: str):
-    require_drive()
+    require_storage()
     r = md_runner.get_run(run_id)
     if r is None:
         raise HTTPException(404, "run not found")
@@ -210,7 +210,7 @@ def run(run_id: str):
 
 @router.post("/agents/runs/{run_id}/rerun")
 def rerun(run_id: str):
-    require_drive()
+    require_storage()
     try:
         return {"run_id": md_runner.rerun(run_id), "rerun_of": run_id}
     except KeyError:

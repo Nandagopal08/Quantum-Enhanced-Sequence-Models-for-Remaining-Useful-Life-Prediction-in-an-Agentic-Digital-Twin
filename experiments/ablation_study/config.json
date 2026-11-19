@@ -1,0 +1,9 @@
+{
+  "experiment": "ablation_study",
+  "seeds": [42, 43, 44, 45, 46],
+  "sweep_seeds": [42, 43, 44],
+  "layers": [1, 2, 3, 4],
+  "qubits": [2, 4, 6, 8],
+  "n_boot": 2000,
+  "notes": "A = standard torch.nn.LSTM (hidden 8), A' = standard LSTM hidden 7 (parameter-matched), B = Quantum LSTM, C = B with each circuit replaced by a same-width classical layer, B0 = B with circuits ablated at inference. Depth/qubit sweeps reuse the parameter-sensitivity runs."
+}

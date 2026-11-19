@@ -1,0 +1,17 @@
+{
+  "experiment": "latin_america_dataset_comparison",
+  "models": ["q_lstm", "c_lstm", "lstm", "ridge"],
+  "seeds": [42, 43, 44],
+  "train": {"epochs": 10, "lr": 0.01, "batch": 32, "hidden": 8, "n_qubits": 4, "layers": 2},
+  "datasets": {
+    "ons_load": {"years": [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023], "train_end": "2022-01-01",
+                 "val_end": "2023-01-01", "domains": ["SE", "S", "NE", "N"], "horizon": 1,
+                 "n": {"train": 1200, "val": 400, "test": 2000}, "seed": 0},
+    "ons_hydro": {"years": [2019, 2020, 2021, 2022, 2023], "train_end": "2022-01-01", "val_end": "2023-01-01",
+                  "n_plants": 3, "min_completeness": 0.94, "horizon": 6,
+                  "n": {"train": 1200, "val": 400, "test": 2000}, "seed": 0},
+    "petrobras_3w": {"classes": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], "max_normal": 150, "var_coverage": 0.7,
+                     "n": {"train": 1200, "val": 400, "test": 2000}, "seed": 0}
+  },
+  "notes": "All splits chronological; scalers fitted on training period/instances only. Models trained per domain; every trained model is also evaluated on the other domains of the same dataset (cross-domain generalisation) because their feature definitions and targets are identical. 3W has a single domain. No cross-dataset transfer between datasets (different features and targets)."
+}

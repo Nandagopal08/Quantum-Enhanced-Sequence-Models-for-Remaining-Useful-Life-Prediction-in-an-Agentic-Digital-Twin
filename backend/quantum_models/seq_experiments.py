@@ -68,11 +68,13 @@ class SeqExperimentConfig:
     n_boot: int = 2000               # bootstrap resamples for paired confidence intervals
     run_tag: str = ""                # appended to training-log names so re-runs never mix records
     save_logs: bool = True
+    optimizer: str = "adam"          # adam (published) | adamw | sgd | rmsprop — research sensitivity study
+    rnn_layers: int = 1              # stacked recurrent layers for the lstm arch (1 = published)
 
     def model_config(self, name: str, n_features: int, task: str) -> SeqModelConfig:
         return SeqModelConfig(name=name, n_features=n_features, n_out=1 if task == "regression" else n_features,
                               task=task, window=self.window, n_qubits=self.n_qubits, layers=self.layers,
-                              hidden=self.hidden)
+                              hidden=self.hidden, rnn_layers=self.rnn_layers)
 
 
 # ---------------------------------------------------------------- data
@@ -123,11 +125,27 @@ def _t(a) -> torch.Tensor:
 # ---------------------------------------------------------------- generic training loop
 
 
+OPTIMIZERS = ("adam", "adamw", "sgd", "rmsprop")
+
+
+def make_optimizer(name: str, params, lr: float) -> torch.optim.Optimizer:
+    if name == "adam":
+        return torch.optim.Adam(params, lr=lr)
+    if name == "adamw":
+        return torch.optim.AdamW(params, lr=lr, weight_decay=0.01)
+    if name == "sgd":
+        return torch.optim.SGD(params, lr=lr, momentum=0.9)
+    if name == "rmsprop":
+        return torch.optim.RMSprop(params, lr=lr)
+    raise ValueError(f"optimizer must be one of {OPTIMIZERS}")
+
+
 def _train(model, batches: Callable[[np.random.Generator], list], val_score: Callable[[], float], epochs: int,
-           lr: float, seed: int, logger: ExperimentLogger, progress: Progress, label: str) -> dict:
-    """Adam + grad clipping; keeps the parameters with the best validation score (lower is better)."""
+           lr: float, seed: int, logger: ExperimentLogger, progress: Progress, label: str,
+           optimizer: str = "adam") -> dict:
+    """Optimizer (Adam by default) + grad clipping; keeps the parameters with the best validation score (lower is better)."""
     rng = np.random.default_rng(seed)
-    opt = torch.optim.Adam(model.parameters(), lr=lr)
+    opt = make_optimizer(optimizer, model.parameters(), lr)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, epochs))
     best, best_state, history = np.inf, None, []
     t0 = time.time()
@@ -193,7 +211,7 @@ def train_rul(name: str, cfg: SeqExperimentConfig, d: dict, progress: Progress, 
         p = predict_rul_windows(model, d["X_val"], cap)
         return float(np.sqrt(np.mean((p - d["y_val"]) ** 2)))
 
-    fit = _train(model, batches, val, cfg.epochs, cfg.lr, seed, logger, progress, f"RUL {name}")
+    fit = _train(model, batches, val, cfg.epochs, cfg.lr, seed, logger, progress, f"RUL {name}", cfg.optimizer)
     model.reset_calls()
     t1 = time.time()
     pred = predict_rul_windows(model, d["X_test"], cap)
@@ -272,7 +290,8 @@ def train_imputer(name: str, cfg: SeqExperimentConfig, d: dict, progress: Progre
         m = val_mask == 0
         return float(np.sqrt(np.mean((imp[m] - d["X_val"][m]) ** 2)))
 
-    fit = _train(model, batches, val, cfg.imputation_epochs, cfg.lr, seed, logger, progress, f"impute {name}")
+    fit = _train(model, batches, val, cfg.imputation_epochs, cfg.lr, seed, logger, progress, f"impute {name}",
+                 cfg.optimizer)
     return {"model": name, "seed": seed, "val_rmse": fit["best_val"], "train_seconds": fit["train_seconds"],
             "best_epoch": fit["best_epoch"], "final_train_loss": fit["history"][-1]["train_loss"],
             "first_epoch_grad_norm": fit["history"][0].get("block_grad_norm"),

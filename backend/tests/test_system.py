@@ -61,17 +61,30 @@ def test_rul_training_saves_and_reloads(xgb):
 
 
 def test_sequence_model_checkpoints_and_resumes(project):
+    """A run interrupted mid-training resumes from its last checkpoint; a completed run's checkpoints are archived,
+    so a later (re)training starts fresh instead of continuing a finished run."""
     from backend.classical_models.rul import train_rul_model
-    from backend.storage import CheckpointManager
+    from backend.storage import CheckpointManager, ExperimentLogger, paths
 
-    train_rul_model("gru", "FD001", epochs=2)
+    def crash_in_epoch_2(_f, msg):
+        if msg.startswith("epoch 2/"):
+            raise RuntimeError("simulated crash")
+
+    with pytest.raises(RuntimeError, match="simulated crash"):
+        train_rul_model("gru", "FD001", epochs=3, progress=crash_in_epoch_2)
     ck = CheckpointManager("rul_gru_FD001", category="classical_ai")
-    assert ck.latest()["step"] == 1
-    r = train_rul_model("gru", "FD001", epochs=3)          # resumes at epoch 2 from the Drive checkpoint
-    log = [l for l in __import__("backend.storage", fromlist=["x"]).ExperimentLogger("rul_gru_FD001").records()
-           if "epoch" in l]
-    assert [l["epoch"] for l in log][-1] == 2 and ck.latest()["step"] == 2
+    assert ck.latest()["step"] == 1                      # epochs 0 and 1 are saved (epoch 2's crash came after its save)
+    epochs_before = [l["epoch"] for l in ExperimentLogger("rul_gru_FD001").records() if "epoch" in l]
+    r = train_rul_model("gru", "FD001", epochs=3)        # same configuration → resumes
+    epochs = [l["epoch"] for l in ExperimentLogger("rul_gru_FD001").records() if "epoch" in l][len(epochs_before):]
+    assert epochs == [2], f"expected to resume at epoch 2, ran {epochs}"
     assert np.isfinite(r["test"]["rmse"])
+    assert ck.latest() is None                           # completed → archived
+    assert list((paths.root / "checkpoints" / "classical_ai" / "_history" / "rul_gru_FD001").iterdir())
+    n = len(ExperimentLogger("rul_gru_FD001").records())
+    train_rul_model("gru", "FD001", epochs=2)            # retrain: fresh start, not a continuation
+    later = [l["epoch"] for l in ExperimentLogger("rul_gru_FD001").records()[n:] if "epoch" in l]
+    assert later[:1] == [0], later
 
 
 def test_anomaly_detector_detects_fault(project):
@@ -240,7 +253,8 @@ def test_api_read_endpoints(client):
                  "/api/analysis/cmapss/FD001", "/api/agents/specs", "/api/settings", "/api/experiments/comparisons"):
         r = client.get(path)
         assert r.status_code == 200, (path, r.text[:300])
-    assert client.get("/api/health").json()["storage"]["is_google_drive"] is False
+    st = client.get("/api/health").json()["storage"]
+    assert st["mode"] == "local" and st["available"] is True and st["persistent"] is True
 
 
 def test_api_errors_are_mapped(client):
@@ -270,16 +284,18 @@ def test_api_background_job_and_settings(client):
     client.post("/api/settings/reset")
 
 
-def test_drive_required_when_not_mounted(project):
+def test_storage_required_and_cloud_modes_removed(project, tmp_path):
     from backend import config
-    from backend.storage import DriveNotMountedError, require_drive
+    from backend.storage import StorageUnavailableError, require_storage
 
     saved = config.get_config()
-    config.configure(storage_mode="colab", drive_mount="/nonexistent/drive",
-                     project_root="/nonexistent/drive/MyDrive/x")
+    blocker = tmp_path / "a_file"
+    blocker.write_text("x")                     # a file where the project folder should be → cannot be created
+    config.configure(project_root=blocker / "project")
     try:
-        with pytest.raises(DriveNotMountedError, match="drive.mount"):
-            require_drive()
+        with pytest.raises(StorageUnavailableError, match="cannot create the project folder"):
+            require_storage()
     finally:
-        config.configure(storage_mode=saved.storage_mode, drive_mount=saved.drive_mount,
-                         project_root=saved.project_root)
+        config.configure(project_root=saved.project_root, local_scratch=saved.local_scratch)
+    with pytest.raises(ValueError):
+        config.configure(storage_mode="colab")

@@ -1,221 +1,150 @@
-# How to run the project, step by step
+# How to run the project (macOS Terminal, fully local)
 
-Everything runs from **Python scripts** in `scripts/`. There are no notebooks. In Google Colab, the notebook
-page is only a terminal for running those scripts.
+Everything runs on your Mac: datasets, training, quantum simulation, agents, the API and the dashboard. Nothing
+needs Google Colab, Google Drive or an internet connection after the datasets are downloaded. All data is stored
+inside the project folder and survives closing the terminal or restarting the computer.
 
-There are two ways to run it:
+Tested on a MacBook Air (Apple M4, 24 GB) with macOS, Python 3.12 and Node.js.
 
-- **Option A: Google Colab + Google Drive** (recommended). Datasets, models and results are saved in Google Drive.
-- **Option B: your own computer.** Data is saved in Google Drive for desktop, or in a local test folder.
-
-| Script | What it does | Time (CPU) |
-|---|---|---|
-| `scripts/setup_environment.py` | Installs dependencies, mounts Drive, creates the folders, checks the stack | 2–5 min |
-| `scripts/download_datasets.py` | Downloads, verifies and extracts C-MAPSS (12 MB) and IMS (1.07 GB); resumable | 1–10 min |
-| `scripts/preprocess_datasets.py` | C-MAPSS preprocessing and EDA; IMS feature extraction | ~5 min |
-| `scripts/train_all_models.py` | 8 RUL models and the IMS anomaly detectors; resumes from checkpoints | ~15 min |
-| `scripts/run_quantum_experiments.py` | VQC, quantum kernel, QNN; Quantum LSTM / Transformer / CNN-LSTM with missing data; Qiskit check | 20–70 min |
-| `scripts/run_digital_twin.py` | Simulates future operation of engines and bearings | < 1 min |
-| `scripts/run_optimization.py` | QAOA vs MILP, greedy and annealing maintenance schedules | < 1 min |
-| `scripts/run_agent_workflow.py` | LangGraph agents: the seven-agent maintenance workflow, or the single missing-data agent | < 1 min |
-| `scripts/evaluate_all.py` | SHAP and other explanations; writes `RESULTS.md` to `<project>/reports/docs/` (`--publish-docs` → `documentation/`) | ~2 min |
-| `scripts/verify_results.py` | Recomputes every quantum-sequence metric (incl. the accuracy table) from the raw predictions and `RUL_FD001.txt`, and re-runs every seed's saved models | ~10 min |
-| `scripts/validate_colab_drive.py` | Checks Google Drive persistence for real (two phases around a runtime restart) | ~1 min |
-| `scripts/run_tests.py` | Backend (pytest) and frontend (vitest) tests | ~1 min |
-| **`scripts/run_pipeline.py`** | **All of the above in order (environment check first, result verification last); skips steps already done** | ~3–4 h (CPU) |
-| `scripts/run_backend.py` | Starts the API and dashboard (`--tunnel` for Colab) | — |
-
-Every script has `--help`, and they all accept `--storage-mode`, `--drive-root`, `--drive-mount`, `--log-level`,
-`--log-file` and `--summary-json`. Logs are also written to `<project>/reports/logs/<script>.log`.
-
----
-
-## Option A: Google Colab + Google Drive
-
-### What you need
-
-- A Google account with about **10 GB free** in Google Drive.
-- This project folder on your computer.
-
-### Step 1: package the code (on your computer)
+## 1. One-time setup
 
 ```bash
-cd "/Users/nandagopal/Desktop/ISI Project"
-python scripts/make_colab_bundle.py          # → dist/qadt_code.zip
+cd "/path/to/ISI Project"                       # the project folder
+python3.12 -m venv .venv                        # Python 3.11 or 3.12
+.venv/bin/python scripts/setup_environment.py   # installs requirements.txt, macOS OpenMP fix, checks everything
 ```
 
-Upload `dist/qadt_code.zip` to **My Drive** (drag it into drive.google.com). Repeat this whenever you change
-the code.
+`setup_environment.py` prints your hardware and the devices it will use: **classical PyTorch models on Apple MPS**
+(the GPU), **quantum circuit simulation on the CPU** (the simulators need float64, which MPS does not support).
+Set `QADT_DEVICE=cpu` to force the CPU everywhere.
 
-### Step 2: run the scripts in Colab
-
-Open <https://colab.research.google.com>, create an empty notebook, and type these commands into cells.
-The notebook is only the terminal; all the work happens in the `.py` files.
-
-```python
-# 1. mount Google Drive and unpack the code into Drive (first session, or after re-uploading the zip)
-from google.colab import drive; drive.mount('/content/drive')
-!unzip -oq /content/drive/MyDrive/qadt_code.zip -d /content/drive/MyDrive/Quantum_Agentic_Digital_Twin_code
-%cd /content/drive/MyDrive/Quantum_Agentic_Digital_Twin_code
-```
-
-```python
-# 2. install dependencies and create the project folders in Drive
-!python scripts/setup_environment.py
-```
-
-```python
-# 3. the whole workflow: datasets → training → quantum → twin → QAOA → agents → evaluation
-!python scripts/run_pipeline.py
-```
-
-If Colab disconnects, run cells 1 and 3 again. The pipeline skips the steps it already finished, and training
-continues from the last checkpoint saved in Drive. To run only some steps:
-
-```python
-!python scripts/run_pipeline.py --steps sequence,agents
-!python scripts/run_quantum_experiments.py --suite sequence --seeds 42,43,44
-```
-
-### Step 3: open the dashboard
-
-```python
-!python scripts/run_backend.py --tunnel
-```
-
-It prints a link like `https://something.trycloudflare.com/?token=abc123…`. Open it in your browser.
-**Keep the link private**, because the token protects the app: anyone with the full link has full access. With a
-token, the API docs (`/docs`) are switched off, every `/api` call needs the token, and the dashboard removes the
-token from the address bar after reading it. The dashboard works while this cell is running.
-
-Optional AI narratives: `!python scripts/run_backend.py --tunnel --ollama-model llama3.2:3b`. Without an LLM,
-everything still works and the agents write a standard summary.
-
----
-
-## Option B: your own computer
-
-### What you need
-
-- Python 3.12, and Node.js 18 or newer (only to rebuild the dashboard)
-- About 10 GB of free disk space
-- macOS only: `brew install libomp`
-
-### Step 1: install (one time)
+For the dashboard you also need Node.js (`brew install node`):
 
 ```bash
-cd "/Users/nandagopal/Desktop/ISI Project"
-python3.12 -m venv .venv
-.venv/bin/python scripts/setup_environment.py --storage-mode development --drive-root ./.dev_storage
-cd frontend && npm install && npx vite build && cd ..
+cd frontend && npm install && npm run build && cd ..
 ```
 
-`setup_environment.py` installs `requirements.txt` and, on macOS, applies the OpenMP fix (`scripts/fix_macos_openmp.py`).
-
-> If a `.venv` folder is moved after creation, its launchers (`pip`, `uvicorn`, …) keep the old path. The project's
-> `.venv` was repaired on 2026-11-06 (launcher paths rewritten, nothing reinstalled). `.venv/bin/python -m pip …`
-> always works regardless.
-
-### Step 2: choose where data is stored
-
-Run this in every new terminal, or copy `.env.example` to `.env` and export it:
+**Coming from the old Colab / `.dev_storage` setup?** Move the old data into the new layout once (dry run first):
 
 ```bash
-export QADT_STORAGE_MODE=development QADT_DRIVE_ROOT="$PWD/.dev_storage"      # local test folder (not Drive)
-# or, with Google Drive for desktop:
-export QADT_STORAGE_MODE=desktop QADT_DRIVE_MOUNT=~/Library/CloudStorage/GoogleDrive-<your-email>
+.venv/bin/python scripts/migrate_storage.py            # shows what would move
+.venv/bin/python scripts/migrate_storage.py --apply    # moves it (instant, never overwrites, writes a manifest)
 ```
 
-Development mode is clearly marked: the dashboard shows a yellow banner on every page.
+Stop any running backend first; the script refuses to run while one is active.
 
-### Step 3: run
+## 2. Get the datasets
 
 ```bash
-.venv/bin/python scripts/run_pipeline.py                    # everything (or the individual scripts above)
-.venv/bin/python scripts/run_backend.py                     # → http://localhost:8000
+.venv/bin/python scripts/download_datasets.py           # NASA C-MAPSS (12 MB) + NASA IMS bearings (1.07 GB)
+.venv/bin/python scripts/download_datasets.py --datasets cmapss     # only C-MAPSS
 ```
 
-Some useful single runs:
+Downloads resume if interrupted, are checked (CRC and SHA-256 of the official archives), and a dataset that is
+already present and valid is never downloaded again. Files go to `datasets/raw/` (archives) and
+`datasets/processed/` (extracted).
+
+## 3. Run the pipeline (one command)
 
 ```bash
-.venv/bin/python scripts/run_quantum_seq.py FD001 --seeds 42,43,44        # quantum sequence models + missing data (~35–80 min)
-.venv/bin/python scripts/verify_results.py                                # recompute and check every reported number
-.venv/bin/python scripts/run_quantum_experiments.py --suite qiskit        # Qiskit vs PennyLane check of the saved models
-.venv/bin/python scripts/run_agent_workflow.py missing-data --asset FD001-test-unit34 --missing-rate 0.4 --pattern block
-.venv/bin/python scripts/run_agent_workflow.py maintenance --n-assets 5 --decision approve
-.venv/bin/python scripts/generate_docs.py --publish                       # write the verified numbers into documentation/RESULTS.md
-.venv/bin/python scripts/run_pipeline.py --profile quick --restart         # 10–15 min pipeline check
+.venv/bin/python scripts/run_pipeline.py --profile quick       # every stage end to end, small settings (minutes)
+.venv/bin/python scripts/run_pipeline.py --profile standard    # the normal run (default; ≈ 1–2 h on an M4)
+.venv/bin/python scripts/run_pipeline.py --profile full        # published settings: 3 seeds, all IMS tests (several hours)
 ```
 
----
+The pipeline runs 18 stages in order (environment → datasets → preprocessing → EDA → missing-data masks →
+classical models → quantum models → comparison → imputation → agents → forecasting → digital twin →
+counterfactuals → risk → QAOA → explainability → results → verification). It prints `[i/N] stage …` with timings,
+saves its progress in `configs/pipeline_state.json`, and **resumes where it stopped** if you re-run it after an
+interruption (Ctrl+C, a crash or a reboot). Stages that already finished are skipped.
 
-## Using the dashboard
+**Existing trained models are never replaced silently.** If a model or report already exists, the pipeline reuses
+it and says so. Pass `--retrain` to train again; the previous version is archived under `_history/`.
 
-1. **Dataset Management**: check that both datasets show **Ready**.
-2. **Model Training**: trained models and their scores.
-3. **Predictive Maintenance**: the risk for every engine and bearing.
-4. **Quantum AI Laboratory**: VQC, quantum kernel and QNN against classical baselines.
-5. **Quantum Sequence Lab**: Quantum LSTM / Transformer / CNN-LSTM against classical twins. It shows the RUL
-   error table, the **accuracy table** ("fails within 30 cycles": accuracy, precision, recall, F1, ROC-AUC,
-   share within ±10/±20 cycles), paired statistics, the Qiskit cross-check, imputation error against missing
-   rate, downstream RUL, and the **missing-data agent**: choose an engine, a missing rate and a pattern, then
-   click *Run agents* to see its steps live (data quality → plan → impute → check, retrying the next-best imputer
-   when the check rejects one → forecast → report).
-6. **Digital Twin**, **Counterfactual Analysis**, **Maintenance Optimization**.
-7. **Agentic AI Control Center**: the seven-agent maintenance workflow with human approval.
-8. **Research Evaluation** and **System Settings**.
+Useful options:
 
----
+```bash
+.venv/bin/python scripts/run_pipeline.py --list                       # the 18 stages
+.venv/bin/python scripts/run_pipeline.py --stages forecasting,risk    # only these
+.venv/bin/python scripts/run_pipeline.py --from agents                # this stage and everything after it
+.venv/bin/python scripts/run_pipeline.py --restart                    # run every stage again (models still reused)
+```
+
+Keep the Mac awake during long runs: prefix the command with `caffeinate -i`.
+
+## 4. Run parts separately
+
+```bash
+.venv/bin/python scripts/run_classical_experiments.py                  # classical RUL models + IMS detectors
+.venv/bin/python scripts/run_quantum_experiments.py                    # VQC / kernel / QNN + quantum sequence models
+.venv/bin/python scripts/run_quantum_seq.py FD001 --seeds 42           # only the quantum sequence models (+ missing data)
+.venv/bin/python scripts/run_agent.py                                  # the missing-data agent on one engine
+.venv/bin/python scripts/run_agent.py --asset FD001-test-unit20 --missing-rate 0.4 --pattern block
+.venv/bin/python scripts/run_agent.py --imputer mean                   # watch the agent reject a poor method
+.venv/bin/python scripts/run_agent.py --maintenance --n-assets 5 --decision approve   # seven-agent workflow
+.venv/bin/python scripts/run_digital_twin.py
+.venv/bin/python scripts/run_optimization.py                           # QAOA vs MILP / greedy / annealing
+.venv/bin/python scripts/evaluate_all.py                               # explanations + RESULTS.md (into reports/docs/)
+```
+
+## 5. Start the backend and dashboard
+
+```bash
+.venv/bin/python scripts/run_backend.py              # API + built dashboard → http://localhost:8000
+.venv/bin/python scripts/run_backend.py --agent-only # a page with only the missing-data agent
+```
+
+For a live-reloading dashboard while editing the frontend, use two terminals:
+
+```bash
+# Terminal 1
+.venv/bin/python scripts/run_backend.py
+# Terminal 2
+cd frontend && npm install && npm run dev            # → http://localhost:5173 (talks to the API on port 8000)
+```
+
+The backend listens on `127.0.0.1` only, so it is not reachable from other computers and needs no password. To
+make it reachable on your network (not recommended), use `--host 0.0.0.0 --token <secret>`. Press Ctrl+C to stop it.
+
+Optional AI narratives for the agents: install Ollama yourself (<https://ollama.com>), run `ollama serve` and
+`ollama pull llama3.1`, then choose the model in **System Settings**. Without it, the agents write a deterministic
+report, and the output always says which one was used.
+
+## 6. Check that everything works
+
+```bash
+.venv/bin/python scripts/verify_project.py           # core checks (models, agents, quantum, API, storage …)
+.venv/bin/python scripts/verify_project.py --all     # + test suites, dashboard build, full result recomputation
+.venv/bin/python scripts/run_tests.py                # backend + frontend tests only
+.venv/bin/python scripts/validate_storage.py --phase write   # then close the terminal / restart the Mac, and:
+.venv/bin/python scripts/validate_storage.py --phase verify  # everything is still there and loads
+```
+
+## Where things are stored
+
+| What | Folder |
+|---|---|
+| Original archives | `datasets/raw/<dataset>/` |
+| Extracted + processed data, features, splits | `datasets/processed/` |
+| Dataset metadata, EDA and labelling reports | `datasets/metadata/` |
+| Trained models (`.pt` / `.pkl`, with `model_info.json`) | `models/classical_ai/`, `models/quantum_ai/`, `models/agentic_ai/` |
+| Training checkpoints (resume after an interruption) | `checkpoints/<category>/<run>/` |
+| Training logs, script logs | `logs/training/`, `logs/scripts/` |
+| Results: comparison reports, metrics, twin / QAOA / explanation outputs, database | `results/` |
+| Generated documents, verification reports | `reports/` |
+| Settings and pipeline progress | `configs/` |
+
+`QADT_PROJECT_ROOT=/another/folder` moves all of this elsewhere (e.g. an external disk).
 
 ## Common problems
 
 | Problem | Fix |
 |---|---|
-| Colab: `No module named 'backend'` | Run the `%cd /content/drive/MyDrive/Quantum_Agentic_Digital_Twin_code` line (Step 2, cell 1). |
-| `Google Drive is not mounted` | Run `from google.colab import drive; drive.mount('/content/drive')`, or `%run scripts/setup_environment.py`. |
-| `Transport endpoint is not connected` | Drive disconnected. Run cell 1 again, then re-run the script; it resumes. |
-| Exit code 3, "missing prerequisite" | An earlier step hasn't run yet; run `scripts/run_pipeline.py`, which runs the steps in order. |
-| Dashboard link stopped working | The `run_backend.py` cell stopped. Run it again for a new link. |
-| macOS: crash with `exit code 139` | `python scripts/fix_macos_openmp.py` |
-| `Cannot reach the backend` | Start `scripts/run_backend.py`. |
-
-## Validate Google Drive persistence (Colab)
-
-This has **not** been run on real Colab/Drive by the developers; please run it once and keep the report.
-
-```python
-# session 1
-from google.colab import drive; drive.mount('/content/drive')
-%cd /content/drive/MyDrive/Quantum_Agentic_Digital_Twin_code
-!python scripts/validate_colab_drive.py --phase write
-```
-
-Then **Runtime ▸ Disconnect and delete runtime**, reconnect (a fresh VM), and:
-
-```python
-# session 2
-from google.colab import drive; drive.mount('/content/drive')
-%cd /content/drive/MyDrive/Quantum_Agentic_Digital_Twin_code
-!python scripts/validate_colab_drive.py --phase verify
-```
-
-Both must end with `PASSED`. The reports are in `MyDrive/Quantum_Agentic_Digital_Twin/reports/drive_validation_*.json`.
-Also check: `!python scripts/run_pipeline.py` twice in a row — the second run must say "already completed,
-skipping" for every finished step.
-
-## What the results mean
-
-The verified numbers, with their source, seed count and evaluation set, are in
-[documentation/FINAL_VERIFIED_RESULTS.md](documentation/FINAL_VERIFIED_RESULTS.md), and the caveats are in
-[documentation/FINAL_RESEARCH_LIMITATIONS.md](documentation/FINAL_RESEARCH_LIMITATIONS.md). In short, no quantum model
-is significantly better than its classical twin, and no quantum advantage is claimed.
-
-`scripts/evaluate_all.py` and `scripts/run_pipeline.py` write generated documents to `<project>/reports/docs/`.
-Only `generate_docs.py --publish` (or `--publish-docs`) changes `documentation/RESULTS.md`, so a quick or test run can
-never overwrite the published, verified numbers.
-
-## Check that everything works
-
-```bash
-.venv/bin/python scripts/run_tests.py        # backend: 86 passed · frontend: 19 passed
-```
+| `Local storage is not available` | The project folder (or `QADT_PROJECT_ROOT`) is not writable or the disk is full. |
+| Exit code 3, "missing prerequisite" | An earlier step has not run: `scripts/run_pipeline.py` runs them in order. |
+| The agent page says "not ready" | Train its models once: `scripts/run_quantum_seq.py FD001 --seeds 42`. |
+| macOS crash with exit code 139 | `.venv/bin/python scripts/fix_macos_openmp.py` (needs `brew install libomp`). |
+| `Cannot reach the backend` in the browser | Start `scripts/run_backend.py`. |
+| Port 8000 already in use | `scripts/run_backend.py --port 8001` (and `VITE_API_PROXY=http://localhost:8001 npm run dev`). |
+| Very slow training | The Mac may be in Low Power Mode or asleep; plug in, turn Low Power Mode off, use `caffeinate -i`. |
+| `.venv/bin/pip` "bad interpreter" | The folder was moved after creating the venv: use `.venv/bin/python -m pip …`. |

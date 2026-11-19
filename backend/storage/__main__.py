@@ -1,6 +1,6 @@
 """Command line: ``python -m backend.storage {init,download,verify,status}``.
 
-In Colab, mount Drive first with ``%run scripts/setup_environment.py``; these commands then work from
+Run from the project folder (the storage root defaults to the repository; override with QADT_PROJECT_ROOT):
 ``!python -m backend.storage ...``.
 """
 
@@ -12,15 +12,15 @@ import sys
 
 from ..config import set_project_root
 from .datasets import DATASETS, prepare_datasets, verify_dataset
-from .drive import DriveNotMountedError, ensure_project_structure
+from .local import StorageUnavailableError, ensure_project_structure
 from .status import print_status
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m backend.storage")
-    parser.add_argument("--root", help="project root inside the mounted Drive (overrides QADT_DRIVE_ROOT)")
+    parser.add_argument("--root", help="project root (overrides QADT_PROJECT_ROOT)")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("init", help="create the project folder tree in Drive")
+    sub.add_parser("init", help="create the project folder tree")
     dl = sub.add_parser("download", help="download, verify and extract datasets")
     dl.add_argument("datasets", nargs="*", choices=list(DATASETS), help="default: all")
     dl.add_argument("--force", action="store_true", help="download and extract again even if present")
@@ -45,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if all(r["ready"] for r in reports) else 2
         else:
             return print_status()
-    except DriveNotMountedError as exc:
+    except StorageUnavailableError as exc:
         print(exc, file=sys.stderr)
         return 1
     return 0

@@ -145,15 +145,18 @@ def qseq_section(d: dict, p: Path, rep: Path) -> list[str]:
            f"{cfg['n_qubits']}-qubit circuits × {cfg['layers']} variational layers (PennyLane `default.qubit`); "
            f"{dd['window']}-cycle windows of {len(d['sensors'])} sensors; {dd['n_train_windows']} training windows; "
            f"seeds {', '.join(map(str, d['seeds']))} (mean ± sample SD over {n}); run `{d.get('run_tag', '—')}`, "
-           f"{f(d.get('total_seconds', 0) / 60, 0)} min. Each classical twin is the same architecture with the circuit "
+           f"{f(d.get('total_seconds', 0) / 60, 0)} min wall clock (includes any machine sleep or other jobs; see the "
+           f"clean per-epoch times below). Each classical twin is the same architecture with the circuit "
            f"replaced by a same-width classical layer. Report: `{p.name}` ({stamp(p)}). **No quantum advantage is claimed.**", "",
            f"Labels: RMSE/MAE/R²/NASA use RUL capped at {dd.get('rul_cap', 125)} (the training target; "
            f"{dd.get('test_engines_above_cap', '?')} of {dd['n_test_engines']} test engines have a larger true RUL). "
            "*Uncapped* compares the same predictions with the raw `RUL_FD001.txt` values. *Ablated*: every circuit (or the "
            "twin's counterpart layer) replaced by its batch mean at inference.", "",
            "### RUL prediction (complete data, 100 official test engines)", "",
-           "| Model | RMSE | MAE | R² | NASA score | RMSE uncapped | RMSE ablated | Params (circuit) | Circuit | Train (s) | Infer (ms) |",
+           "| Model | RMSE | MAE | R² | NASA score | RMSE uncapped | RMSE ablated | Params (circuit) | Circuit | Train s/epoch | Infer (ms) |",
            "|---|---|---|---|---|---|---|---|---|---|---|"]
+    timing = read_json(paths.reports / f"timing_{cfg['subset']}.json")
+    tby = {t["model"]: t for t in (timing or {}).get("rows", [])}
     for r in sorted(d["rul"]["summary"], key=lambda r: r["rmse"]):
         params = f"{r['trainable_params']}" + (f" ({r['quantum_params']})" if r.get("quantum") else "")
         c = r.get("circuit") or {}
@@ -161,7 +164,15 @@ def qseq_section(d: dict, p: Path, rep: Path) -> list[str]:
                 f"{r.get('circuits')} circuits") if r.get("quantum") else "—"
         out.append(f"| {LABEL.get(r['model'], r['model'])} | {pm(r['rmse'], r['rmse_std'])} | {pm(r['mae'], r.get('mae_std'))} | "
                    f"{f(r['r2'], 3)} | {f(r['nasa_score'], 0)} | {f(r.get('rmse_uncapped'))} | {f(r.get('rmse_ablated'))} | "
-                   f"{params} | {circ} | {f(r['train_seconds'], 0)} | {f(1000 * r['inference_seconds'], 0) if r.get('inference_seconds') is not None else '—'} |")
+                   f"{params} | {circ} | {f(tby[r['model']]['rul_epoch_seconds'], 2) if r['model'] in tby else '—'} | {f(tby[r['model']]['inference_ms_100_engines'], 1) if r['model'] in tby else '—'} |")
+    if timing:
+        pw = timing.get("power") or {}
+        out += ["", f"Times are from `scripts/time_models.py` ({timing['measured']}, {timing['machine'].get('cpu') or timing['machine']['platform']}, "
+                    f"{timing['machine']['cpus']} CPUs, power: {pw.get('source', '?')}, Low Power Mode {'on' if pw.get('low_power_mode') else 'off'}; "
+                    f"median of {timing['repeats']}), not from the benchmark's wall clock, which includes machine sleep and other jobs. "
+                    "Absolute times depend on hardware and power state; the quantum/twin ratios measured in the same session are the robust figure."]
+    else:
+        out += ["", "No clean timing measurement found (`scripts/time_models.py`); times are not reported."]
     raw = read_json(rep / f"qseq_raw_{cfg['subset']}.json")
     if raw and raw.get("run_tag") == d.get("run_tag"):
         from backend.quantum_models.seq_experiments import rul_accuracy_table
@@ -279,8 +290,8 @@ if __name__ == "__main__":
     ap.add_argument("--out", default=None, help="explicit output folder")
     a = ap.parse_args()
     out = Path(a.out) if a.out else (DOCS if a.publish else paths.reports / "docs")
-    if a.publish and not get_config().is_google_drive and "--allow-dev-publish" not in sys.argv:
-        print(f"note: publishing results from storage mode '{get_config().storage_mode}' ({get_config().project_root})")
+    if a.publish:
+        print(f"publishing results from {get_config().project_root} into documentation/")
     out.mkdir(parents=True, exist_ok=True)
     (out / "RESULTS.md").write_text(results())
     (out / "API.md").write_text(api_doc())

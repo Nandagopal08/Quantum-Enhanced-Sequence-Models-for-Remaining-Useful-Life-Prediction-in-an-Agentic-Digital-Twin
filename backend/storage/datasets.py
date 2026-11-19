@@ -1,8 +1,8 @@
-"""Dataset download, integrity verification and extraction, all on Google Drive.
+"""Dataset download, integrity verification and extraction, all in local project storage.
 
 Lifecycle per dataset::
 
-    datasets/raw/<name>/<name>.zip.part   resumable download in progress (kept in Drive)
+    datasets/raw/<name>/<name>.zip.part   resumable download in progress (kept on disk)
     datasets/raw/<name>/<name>.zip        complete, CRC-verified archive
     datasets/processed/<name>/...         extracted contents (nested archives unpacked too)
     datasets/dataset_reports/dataset_metadata.json   provenance + status for every dataset
@@ -26,11 +26,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Iterable
 
-from .drive import _DISCONNECT_ERRNOS, DriveDisconnectedError, drive_guard, require_drive
+from .local import _DISK_ERRNOS, StorageUnavailableError, require_storage, storage_guard
 from .fileio import read_json, sha256_file, tree_stats, utc_now, write_json
 from .paths import paths
 
-USER_AGENT = "Quantum-Agentic-Digital-Twin/0.1 (+research; Google Colab)"
+USER_AGENT = "Quantum-Agentic-Digital-Twin/0.2 (+research)"
 EXTRACTION_MARKER = ".extraction_complete.json"
 NESTED_ARCHIVE_SUFFIXES = (".zip", ".7z", ".rar")
 
@@ -97,6 +97,14 @@ def archive_path(name: str) -> Path:
     return paths.raw(name) / get_spec(name).archive_name
 
 
+def _rel(p: Path) -> str:
+    """Store paths relative to the project root, so metadata stays valid if the project folder moves."""
+    try:
+        return Path(p).resolve().relative_to(paths.root.resolve()).as_posix()
+    except ValueError:
+        return str(p)
+
+
 def _part_path(zip_path: Path) -> Path:
     return zip_path.with_name(zip_path.name + ".part")
 
@@ -109,7 +117,7 @@ def _log(msg: str) -> None:
 
 
 def load_metadata() -> dict[str, dict]:
-    require_drive()
+    require_storage()
     return read_json(paths.dataset_metadata_file, default={}) or {}
 
 
@@ -123,11 +131,13 @@ def update_metadata(name: str, **fields) -> dict:
         "source_url": spec.url,
         "dataset_version": spec.version,
         "citation": spec.citation,
-        "zip_path": str(archive_path(name)),
-        "processed_path": str(paths.processed(name)),
+        "zip_path": _rel(archive_path(name)),
+        "processed_path": _rel(paths.processed(name)),
         "extraction_status": "not_extracted",
     }
     record.update(fields)
+    # always the current, project-relative locations (older records held absolute paths from a previous folder)
+    record["zip_path"], record["processed_path"] = _rel(archive_path(name)), _rel(paths.processed(name))
     record["updated_at"] = utc_now()
     metadata[name] = record
     write_json(paths.dataset_metadata_file, metadata)
@@ -139,7 +149,7 @@ def update_metadata(name: str, **fields) -> dict:
 
 def verify_zip(path: Path, deep: bool = True) -> tuple[bool, str]:
     """Check a ZIP archive. ``deep`` reads every member and checks its CRC."""
-    with drive_guard(f"Verifying {path}"):
+    with storage_guard(f"Verifying {path}"):
         if not path.is_file():
             return False, "file does not exist"
         if not zipfile.is_zipfile(path):
@@ -238,7 +248,7 @@ def _download_resumable(url: str, part: Path, remote: dict, label: str, retries:
     total = remote["size"]
     attempt = 0
     while True:
-        with drive_guard(f"Preparing {part}"):
+        with storage_guard(f"Preparing {part}"):
             have = part.stat().st_size if part.exists() else 0
             previous = read_json(sidecar, default={}) or {}
         if have and remote["etag"] and previous.get("etag") not in (None, remote["etag"]):
@@ -260,7 +270,7 @@ def _download_resumable(url: str, part: Path, remote: dict, label: str, retries:
                     have = 0  # server ignored the range request; start over
                 write_json(sidecar, {"url": url, "etag": remote["etag"], "size": total, "started_at": utc_now()})
                 progress = _Progress(total, have, label)
-                with drive_guard(f"Writing {part}"), open(part, "ab" if have else "wb") as fh:
+                with storage_guard(f"Writing {part}"), open(part, "ab" if have else "wb") as fh:
                     while chunk := resp.read(chunk_size):
                         fh.write(chunk)
                         have += len(chunk)
@@ -278,12 +288,12 @@ def _download_resumable(url: str, part: Path, remote: dict, label: str, retries:
             elif 400 <= exc.code < 500:
                 raise DatasetDownloadError(f"{label}: server returned HTTP {exc.code} for {url}") from exc
             error: Exception = exc
-        except DriveDisconnectedError:
+        except StorageUnavailableError:
             raise
         except (urllib.error.URLError, http.client.HTTPException, DatasetDownloadError, TimeoutError, OSError) as exc:
             if isinstance(exc, OSError) and not isinstance(exc, urllib.error.URLError) \
-                    and exc.errno in _DISCONNECT_ERRNOS:
-                raise DriveDisconnectedError(f"{label}: {exc}") from exc
+                    and exc.errno in _DISK_ERRNOS:     # local disk problem: retrying the download will not help
+                raise StorageUnavailableError(f"{label}: {_DISK_ERRNOS[exc.errno]} ({exc})") from exc
             error = exc
         finally:
             if progress is not None:
@@ -302,15 +312,15 @@ def _download_resumable(url: str, part: Path, remote: dict, label: str, retries:
 
 def download_dataset(name: str, force: bool = False, retries: int = 5,
                      chunk_size: int = 8 << 20, timeout: float = 60) -> Path:
-    """Download a dataset ZIP into Drive (skipped if a verified copy already exists)."""
+    """Download a dataset ZIP into local storage (skipped if a verified copy already exists)."""
     spec = get_spec(name)
-    require_drive()
+    require_storage()
     zip_path = archive_path(name)
-    with drive_guard("Creating dataset folders"):
+    with storage_guard("Creating dataset folders"):
         zip_path.parent.mkdir(parents=True, exist_ok=True)
 
     if not force and _existing_archive_is_valid(name, zip_path):
-        _log(f"{name}: verified archive already in Drive ({zip_path}); not downloading again")
+        _log(f"{name}: verified archive already stored ({zip_path}); not downloading again")
         return zip_path
 
     part = _part_path(zip_path)
@@ -326,7 +336,7 @@ def download_dataset(name: str, force: bool = False, retries: int = 5,
         update_metadata(name, download_status="failed", zip_verified=False, error=f"integrity check: {reason}")
         raise DatasetIntegrityError(f"{name}: downloaded archive failed verification ({reason}). "
                                     "The corrupt file was removed; run the download again.")
-    with drive_guard(f"Finalising {zip_path}"):
+    with storage_guard(f"Finalising {zip_path}"):
         os.replace(part, zip_path)
         part.with_name(part.name + ".json").unlink(missing_ok=True)
 
@@ -405,7 +415,7 @@ def _extract_7z(path: Path, dest: Path) -> None:
     tool = shutil.which("7z") or shutil.which("7za") or shutil.which("7zz")
     if tool:
         return _run([tool, "x", "-y", f"-o{dest}", str(path)])
-    raise DatasetError("no 7z extractor available. In Colab run: !pip install -q py7zr")
+    raise DatasetError("no 7z extractor available: pip install py7zr (or brew install sevenzip)")
 
 
 def _extract_rar(path: Path, dest: Path) -> None:
@@ -415,13 +425,13 @@ def _extract_rar(path: Path, dest: Path) -> None:
         return _run([tool, "x", "-y", f"-o{dest}", str(path)])
     if tool := shutil.which("bsdtar"):
         return _run([tool, "-xf", str(path), "-C", str(dest)])
-    raise DatasetError("no RAR extractor available. In Colab run: !apt-get -qq install -y unrar")
+    raise DatasetError("no RAR extractor available: bsdtar (built into macOS) or brew install rar / sevenzip")
 
 
 def _extract_nested(root: Path, max_depth: int = 3, remove_archives: bool = True) -> list[dict]:
     """Unpack archives found inside the extracted tree into sibling folders named after them.
 
-    With ``remove_archives`` each nested archive is deleted once it has unpacked, so Drive does not
+    With ``remove_archives`` each nested archive is deleted once it has unpacked, so the disk does not
     hold a second copy of data that the verified raw ZIP can always reproduce.
     """
     results: list[dict] = []
@@ -455,7 +465,7 @@ def _extract_nested(root: Path, max_depth: int = 3, remove_archives: bool = True
                     archive.unlink()
                     entry["archive_removed"] = True
                 _log(f"unpacked nested archive {entry['archive']}")
-            except DriveDisconnectedError:
+            except StorageUnavailableError:
                 raise
             except Exception as exc:  # recorded in metadata; the rest of the dataset stays usable
                 entry.update(status="failed", error=str(exc))
@@ -468,7 +478,7 @@ def _extract_nested(root: Path, max_depth: int = 3, remove_archives: bool = True
 
 def extract_dataset(name: str, force: bool = False, keep_nested_archives: bool = False) -> Path:
     """Extract a verified dataset archive into ``datasets/processed/<name>/``."""
-    require_drive()
+    require_storage()
     zip_path = archive_path(name)
     out = paths.processed(name)
     marker = out / EXTRACTION_MARKER
@@ -483,7 +493,7 @@ def extract_dataset(name: str, force: bool = False, keep_nested_archives: bool =
     update_metadata(name, extraction_status="in_progress", extraction_started_at=utc_now())
     _log(f"{name}: extracting {zip_path.name} -> {out}")
     try:
-        with drive_guard(f"Extracting {name}"):
+        with storage_guard(f"Extracting {name}"):
             out.mkdir(parents=True, exist_ok=True)
             marker.unlink(missing_ok=True)
             _extract_zip(zip_path, out)
@@ -514,15 +524,15 @@ def extract_dataset(name: str, force: bool = False, keep_nested_archives: bool =
 
 
 def verify_dataset(name: str) -> dict:
-    """Report whether ``name`` is downloaded, verified and extracted in Drive."""
-    require_drive()
+    """Report whether ``name`` is downloaded, verified and extracted in local storage."""
+    require_storage()
     spec = get_spec(name)
     record = load_metadata().get(name, {})
     zip_path = archive_path(name)
     out = paths.processed(name)
     problems = []
 
-    with drive_guard(f"Checking {name}"):
+    with storage_guard(f"Checking {name}"):
         zip_present = zip_path.is_file()
         if not zip_present:
             problems.append(f"archive missing: {zip_path}")
@@ -557,7 +567,7 @@ def require_dataset(name: str) -> Path:
     report = verify_dataset(name)
     if not report["ready"]:
         raise DatasetNotReadyError(
-            f"Dataset {name!r} is not ready in Google Drive:\n  - " + "\n  - ".join(report["problems"])
+            f"Dataset {name!r} is not ready in local storage:\n  - " + "\n  - ".join(report["problems"])
             + f"\n\nRun:  from backend.storage import prepare_datasets; prepare_datasets([{name!r}])"
         )
     return Path(report["processed_path"])
@@ -576,7 +586,7 @@ def prepare_datasets(names: Iterable[str] | None = None, force: bool = False) ->
 def find_files(name: str, pattern: str) -> list[Path]:
     """Glob inside a ready dataset, e.g. ``find_files('cmapss', 'train_FD00*.txt')``."""
     root = require_dataset(name)
-    with drive_guard(f"Searching {name}"):
+    with storage_guard(f"Searching {name}"):
         return sorted(p for p in root.rglob(pattern) if p.is_file())
 
 

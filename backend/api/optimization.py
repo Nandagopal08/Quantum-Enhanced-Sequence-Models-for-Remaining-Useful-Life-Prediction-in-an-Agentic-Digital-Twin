@@ -11,7 +11,7 @@ from .. import jobs
 from ..langchain_tools.tools import optimize_maintenance_schedule
 from ..services import fleet
 from ..settings import get_settings, update_settings
-from ..storage import require_drive, save_result
+from ..storage import require_storage, save_result
 from .common import saved_result, saved_results
 
 router = APIRouter(prefix="/api", tags=["optimization", "experiments"])
@@ -29,7 +29,7 @@ class ScheduleRequest(BaseModel):
 
 @router.post("/optimization/schedule")
 def schedule(req: ScheduleRequest):
-    require_drive()
+    require_storage()
     ids = req.asset_ids or fleet.default_assets(req.subset, req.n_assets)
     patch = {k: v for k, v in {"qaoa_steps": req.qaoa_steps, "crew_capacity_per_slot": req.crew_capacity_per_slot,
                                "slots": req.slots}.items() if v is not None}
@@ -53,7 +53,7 @@ def schedule(req: ScheduleRequest):
 
 @router.get("/optimization/results")
 def optimization_results(limit: int = 20):
-    require_drive()
+    require_storage()
     rows = saved_results("qaoa_results", "schedule_")
     return [r["data"] for r in sorted(rows, key=lambda r: -r["modified"])[:limit]]
 
@@ -61,11 +61,11 @@ def optimization_results(limit: int = 20):
 @router.get("/experiments/comparisons")
 def comparisons():
     """Every comparison report produced by actual runs (RUL, IMS anomaly, quantum vs classical)."""
-    require_drive()
+    require_storage()
     return [{"name": r["name"], "saved_at": r["modified"], "data": r["data"]} for r in saved_results("comparison_reports")]
 
 
 @router.get("/experiments/comparisons/{name}")
 def comparison(name: str):
-    require_drive()
+    require_storage()
     return saved_result("comparison_reports", name)

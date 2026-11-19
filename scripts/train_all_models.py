@@ -17,6 +17,7 @@ ap.add_argument("--ims-tests", default="2nd_test,1st_test,3rd_test")
 ap.add_argument("--seed", type=int, default=42)
 ap.add_argument("--skip-rul", action="store_true")
 ap.add_argument("--skip-anomaly", action="store_true")
+ap.add_argument("--retrain", action="store_true", help="replace existing trained models/reports (old versions archived)")
 a = ap.parse_args()
 
 
@@ -24,9 +25,9 @@ def main():
     from backend.workflows import train_anomaly_suite, train_rul_suite
     out = {}
     if not a.skip_rul:
-        out["rul"] = train_rul_suite(a.subset, csv(a.rul_models), a.epochs, a.seed)
+        out["rul"] = train_rul_suite(a.subset, csv(a.rul_models), a.epochs, a.seed, retrain=a.retrain)
     if not a.skip_anomaly:
-        out["anomaly"] = train_anomaly_suite(csv(a.ims_tests), a.anomaly_epochs)
+        out["anomaly"] = train_anomaly_suite(csv(a.ims_tests), a.anomaly_epochs, retrain=a.retrain)
     return out
 
 

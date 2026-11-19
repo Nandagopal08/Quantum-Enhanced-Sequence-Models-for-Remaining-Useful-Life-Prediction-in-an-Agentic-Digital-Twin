@@ -1,24 +1,18 @@
-"""Validate Google Drive persistence for real (run it in Colab, or with Google Drive for desktop).
+"""Validate that local storage persists everything across a terminal close or a reboot.
 
-Two phases, so that a *real* runtime restart can be tested:
+Two phases, so a real restart can be tested:
 
-    # Colab, session 1
-    from google.colab import drive; drive.mount('/content/drive')
-    %cd /content/drive/MyDrive/Quantum_Agentic_Digital_Twin_code
-    !python scripts/validate_colab_drive.py --phase write
-    #  → Runtime ▸ Disconnect and delete runtime, reconnect (a brand-new VM; /content is wiped) …
-    # Colab, session 2
-    from google.colab import drive; drive.mount('/content/drive')
-    %cd /content/drive/MyDrive/Quantum_Agentic_Digital_Twin_code
-    !python scripts/validate_colab_drive.py --phase verify
+    python scripts/validate_storage.py --phase write     # writes probes (files, checkpoint, model, log)
+    #  → close the terminal (or restart the Mac), open a new terminal in the project folder …
+    python scripts/validate_storage.py --phase verify    # every probe still present, intact and loadable
 
-``--phase all`` runs both in one go; the "restart" is then simulated with fresh Python subprocesses.
+``--phase all`` (default) runs both in one go, with the "restart" simulated by fresh Python processes.
 
-Checks: storage mode is Google Drive (not development), Drive mounted, project folders created, JSON / binary
-round-trips with SHA-256, atomic overwrite, report history on overwrite, training-log append, checkpoint
-save → resume, model save → load → identical outputs in a new process, datasets present without re-download
-(download dates unchanged), and — in phase verify — every artefact from phase write still present and intact.
-Writes ``reports/drive_validation_<phase>_<time>.json`` in the project folder and exits non-zero on failure.
+Checks: storage folder writable, project folders created, JSON / 5 MB binary round-trips with SHA-256, atomic
+overwrite, report history on overwrite, training-log append, checkpoint save → resume, model save → load →
+identical outputs in a new process, datasets present without re-download (download dates unchanged), and — in
+phase verify — every artefact from phase write still present and intact. Writes
+``reports/storage_validation_<phase>_<time>.json`` and exits non-zero on failure.
 """
 
 from __future__ import annotations
@@ -35,18 +29,16 @@ from _cli import ROOT, log, parser, run
 
 ap = parser(__doc__)
 ap.add_argument("--phase", choices=("write", "verify", "all"), default="all")
-ap.add_argument("--allow-development", action="store_true",
-                help="permit a development-mode run (checks the code path only; NOT a Drive validation)")
 ap.add_argument("--skip-datasets", action="store_true", help="skip the dataset re-download check")
 a = ap.parse_args()
 
-MARKER_DIR = "reports/_drive_validation"
+MARKER_DIR = "reports/_storage_validation"
 CHILD_LOAD = """
 import json, sys, torch, numpy as np
 sys.path.insert(0, {root!r})
 from backend.storage.artifacts import load_model
 from backend.quantum_models.qseq import model_from_state
-b = load_model("quantum_ai", "drive_validation_probe")
+b = load_model("quantum_ai", "storage_validation_probe")
 m = model_from_state(b["config"], b["state"])
 x = torch.as_tensor(np.asarray(b["probe_input"]))
 with torch.no_grad():
@@ -61,7 +53,6 @@ def sha(path: Path) -> str:
 def main():
     from backend.config import get_config
     from backend.storage import paths
-    from backend.storage.drive import is_drive_mounted
 
     cfg = get_config()
     results: list[dict] = []
@@ -77,16 +68,14 @@ def main():
                             "traceback": traceback.format_exc(limit=3)})
             log.error("FAIL  %-42s %s", name, exc)
 
-    def is_drive():
-        if not cfg.is_google_drive:
-            if a.allow_development:
-                return "development mode — code path only, this is NOT a Google Drive validation"
-            raise RuntimeError("storage mode is 'development'; run in Colab or with --storage-mode desktop")
-        if not is_drive_mounted(cfg):
-            raise RuntimeError(f"no Google Drive mounted at {cfg.drive_mount}")
-        return f"{cfg.storage_mode} at {cfg.drive_mount}"
+    def storage_ok():
+        from backend.storage import require_storage
 
-    check("storage is Google Drive and mounted", is_drive)
+        require_storage(cfg)
+        free = __import__("shutil").disk_usage(cfg.project_root).free / 2**30
+        return f"local, writable: {cfg.project_root} ({free:.0f} GB free)"
+
+    check("local storage is writable", storage_ok)
     marker = paths.root / MARKER_DIR
     state_file = marker / "phase_write.json"
 
@@ -129,15 +118,15 @@ def main():
             return "5 MB written, verified, atomically overwritten"
 
         def history():
-            save_result("comparison_reports", "drive_validation_probe", {"v": 1})
-            save_result("comparison_reports", "drive_validation_probe", {"v": 2})
-            h = paths.area("comparison_reports") / "_history" / "drive_validation_probe"
+            save_result("comparison_reports", "storage_validation_probe", {"v": 1})
+            save_result("comparison_reports", "storage_validation_probe", {"v": 2})
+            h = paths.area("comparison_reports") / "_history" / "storage_validation_probe"
             if not any(h.glob("*.json")):
                 raise RuntimeError("previous version was not archived")
             return "previous version archived"
 
         def logs():
-            lg = ExperimentLogger("drive_validation_probe")
+            lg = ExperimentLogger("storage_validation_probe")
             n0 = len(lg.records())
             lg.log(step=1)
             lg.log(step=2)
@@ -147,10 +136,10 @@ def main():
             return f"{n0 + 2} records"
 
         def checkpoint():
-            cm = CheckpointManager("drive_validation_probe", category="quantum_ai", keep_last=2)
+            cm = CheckpointManager("storage_validation_probe", category="quantum_ai", keep_last=2)
             for step in (1, 2, 3):
                 cm.save({"step": step, "w": [step] * 10}, step)
-            state, entry = CheckpointManager("drive_validation_probe", category="quantum_ai").load_latest()
+            state, entry = CheckpointManager("storage_validation_probe", category="quantum_ai").load_latest()
             if entry is None or state["step"] != 3:
                 raise RuntimeError(f"resume returned {entry}")
             return f"resumed from step {entry['step']}; kept {len(cm.list())}"
@@ -167,7 +156,7 @@ def main():
             with torch.no_grad():
                 ref = m(torch.as_tensor(x)).numpy().tolist()
             save_model({"config": m.cfg.to_dict(), "state": state_to_numpy(m), "probe_input": x, "probe_output": ref},
-                        "quantum_ai", "drive_validation_probe")
+                        "quantum_ai", "storage_validation_probe")
             out = subprocess.run([sys.executable, "-c", CHILD_LOAD.format(root=str(ROOT))], capture_output=True,
                                  text=True, timeout=600)
             if out.returncode != 0:
@@ -206,7 +195,7 @@ def main():
         def survived():
             st = read_json(state_file)
             if not st:
-                raise RuntimeError(f"{state_file} missing: run --phase write first (before the restart)")
+                raise RuntimeError(f"{state_file} missing: run --phase write first (before closing the terminal / restarting)")
             bad = [p for p, h in st["written"].items() if not Path(p).is_file() or sha(Path(p)) != h]
             if bad:
                 raise RuntimeError(f"changed or missing after restart: {bad}")
@@ -222,7 +211,7 @@ def main():
                 raise RuntimeError(out.stderr[-800:])
             from backend.storage.artifacts import load_model
 
-            ref = load_model("quantum_ai", "drive_validation_probe")["probe_output"]
+            ref = load_model("quantum_ai", "storage_validation_probe")["probe_output"]
             if not np.allclose(json.loads(out.stdout.strip().splitlines()[-1]), ref, atol=1e-12):
                 raise RuntimeError("model outputs differ after restart")
             return "identical outputs"
@@ -230,7 +219,7 @@ def main():
         def checkpoint_after_restart():
             from backend.storage import CheckpointManager
 
-            state, entry = CheckpointManager("drive_validation_probe", category="quantum_ai").load_latest()
+            state, entry = CheckpointManager("storage_validation_probe", category="quantum_ai").load_latest()
             if entry is None or state["step"] != 3:
                 raise RuntimeError("checkpoint not resumable")
             return f"resumable from step {entry['step']}"
@@ -242,14 +231,14 @@ def main():
     ok = all(r["ok"] for r in results)
     from backend.storage.fileio import write_json
 
-    report = paths.root / "reports" / f"drive_validation_{a.phase}_{time.strftime('%Y%m%d_%H%M%S')}.json"
+    report = paths.root / "reports" / f"storage_validation_{a.phase}_{time.strftime('%Y%m%d_%H%M%S')}.json"
     write_json(report, {"phase": a.phase, "storage_mode": cfg.storage_mode, "project_root": str(cfg.project_root),
                         "passed": ok, "results": results})
     log.info("%s — %d/%d checks passed · report %s", "PASSED" if ok else "FAILED",
              sum(r["ok"] for r in results), len(results), report)
     if not ok:
-        raise RuntimeError("Drive validation failed")
+        raise RuntimeError("storage validation failed")
     return {"passed": ok, "report": str(report)}
 
 
-sys.exit(run("validate_colab_drive", a, main))
+sys.exit(run("validate_storage", a, main))

@@ -1,5 +1,10 @@
 # Final verified results — quantum sequence models on NASA C-MAPSS FD001
 
+> **Note (2026-11-09):** this report predates the conversion to fully local storage. Paths such as
+> `.dev_storage/experiments/comparison_reports/…` now live under the project folder (e.g.
+> `results/comparison_reports/…`); Colab / Google Drive steps mentioned here no longer apply. See
+> [LOCAL_MIGRATION_REPORT.md](LOCAL_MIGRATION_REPORT.md) for the mapping.
+
 Status: **verified**. Every number below was recomputed independently from raw predictions and by re-running the saved
 models of every seed (see [FINAL_REPRODUCIBILITY_REPORT.md](FINAL_REPRODUCIBILITY_REPORT.md)). The tables were generated
 from the saved report, not typed by hand. **No quantum advantage is claimed.**
@@ -8,7 +13,7 @@ from the saved report, not typed by hand. **No quantum advantage is claimed.**
 
 | Field | Value |
 |---|---|
-| Source experiment | `scripts/run_quantum_seq.py FD001 --seeds 42,43,44`, run `20261106_185135` → `experiments/comparison_reports/qseq_benchmark_FD001.json` + `qseq_raw_FD001.json` (storage `.dev_storage`, development mode — not Google Drive) |
+| Source experiment | `scripts/run_quantum_seq.py FD001 --seeds 42,43,44`, run `20261106_201752` → `experiments/comparison_reports/qseq_benchmark_FD001.json` + `qseq_raw_FD001.json` (storage `.dev_storage`, development mode — not Google Drive) |
 | Seeds | 3 (42, 43, 44); values are mean ± sample SD over seeds |
 | Models | Quantum LSTM, Quantum Transformer, Quantum CNN-LSTM (4 qubits, 2 variational layers, PennyLane `default.qubit`) and same-size classical twins |
 | Training data | 1200 windows (24 cycles × 15 sensors) from FD001 training engines; model selection on 400 windows from held-out validation engines |
@@ -19,17 +24,22 @@ from the saved report, not typed by hand. **No quantum advantage is claimed.**
 
 ## 1. RUL prediction on complete data (100 official test engines)
 
-| Model | RMSE | MAE | R² | NASA score | RMSE uncapped | RMSE, circuits ablated | Params (circuit) | Circuit | Train s | Infer ms (100 engines) |
+| Model | RMSE | MAE | R² | NASA score | RMSE uncapped | RMSE, circuits ablated | Params (circuit) | Circuit | Train s/epoch | Infer ms (100 engines) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Transformer twin | 17.47 ± 0.25 | 13.30 ± 0.12 | 0.810 ± 0.005 | 667 ± 40 | 18.74 ± 0.19 | 27.52 ± 3.16 | 745 | — | 1 | 1 |
-| Quantum LSTM | 17.50 ± 0.16 | 11.85 ± 0.14 | 0.809 ± 0.003 | 1,036 ± 176 | 18.47 ± 0.24 | 42.09 ± 1.18 | 649 (96) | 4 qubits × 2 layers, depth 9, 20 gates, 4 circuits | 166 | 250 |
-| LSTM twin | 18.31 ± 0.22 | 12.20 ± 0.17 | 0.791 ± 0.005 | 1,637 ± 166 | 19.27 ± 0.18 | 41.71 ± 0.49 | 633 | — | 3 | 3 |
-| Quantum Transformer | 19.65 ± 0.74 | 14.47 ± 0.61 | 0.759 ± 0.018 | 1,832 ± 708 | 20.63 ± 0.71 | 24.92 ± 0.49 | 761 (96) | 4 qubits × 2 layers, depth 9, 20 gates, 4 circuits | 16 | 28 |
-| CNN-LSTM twin | 22.51 ± 0.54 | 16.26 ± 0.73 | 0.684 ± 0.015 | 3,656 ± 489 | 23.39 ± 0.47 | 47.45 ± 1.49 | 741 | — | 2 | 3 |
-| Quantum CNN-LSTM | 23.75 ± 1.78 | 16.93 ± 1.16 | 0.647 ± 0.054 | 14,961 ± 4,477 | 24.61 ± 1.65 | 41.25 ± 1.74 | 761 (120) | 4 qubits × 2 layers, depth 9, 20 gates, 5 circuits | 91 | 113 |
+| Transformer twin | 17.47 ± 0.25 | 13.30 ± 0.12 | 0.810 ± 0.005 | 667 ± 40 | 18.74 ± 0.19 | 27.52 ± 3.16 | 745 | — | 0.05 | 0.8 |
+| Quantum LSTM | 17.50 ± 0.16 | 11.85 ± 0.14 | 0.809 ± 0.003 | 1,036 ± 176 | 18.47 ± 0.24 | 42.09 ± 1.18 | 649 (96) | 4 qubits × 2 layers, depth 9, 20 gates, 4 circuits | 15.59 | 187.2 |
+| LSTM twin | 18.31 ± 0.22 | 12.20 ± 0.17 | 0.791 ± 0.005 | 1,637 ± 166 | 19.27 ± 0.18 | 41.71 ± 0.49 | 633 | — | 0.21 | 2.5 |
+| Quantum Transformer | 19.65 ± 0.74 | 14.47 ± 0.61 | 0.759 ± 0.018 | 1,832 ± 708 | 20.63 ± 0.71 | 24.92 ± 0.49 | 761 (96) | 4 qubits × 2 layers, depth 9, 20 gates, 4 circuits | 1.23 | 23.6 |
+| CNN-LSTM twin | 22.51 ± 0.54 | 16.26 ± 0.73 | 0.684 ± 0.015 | 3,656 ± 489 | 23.39 ± 0.47 | 47.45 ± 1.49 | 741 | — | 0.12 | 1.6 |
+| Quantum CNN-LSTM | 23.75 ± 1.78 | 16.93 ± 1.16 | 0.647 ± 0.054 | 14,961 ± 4,477 | 24.61 ± 1.65 | 41.25 ± 1.74 | 761 (120) | 4 qubits × 2 layers, depth 9, 20 gates, 5 circuits | 7.84 | 98.0 |
 
-*Circuits ablated*: every circuit (or the twin's counterpart layer) replaced by its batch mean at inference. Training
-and inference times were measured on a CPU shared with other jobs; treat them as upper bounds.
+*Circuits ablated*: every circuit (or the twin's counterpart layer) replaced by its batch mean at inference.
+
+**Times** come from a separate clean measurement, `scripts/time_models.py` (2026-11-08T12:34:58; Apple M4, 10 CPUs, power:
+battery, Low Power Mode off; median of 3; RUL task, 1,200 windows, batch 32). The benchmark's own
+wall-clock times are **not** used: the machine slept during the run. Absolute times depend on hardware and power state
+(Low Power Mode roughly halved the speed in a test); the quantum-to-twin ratios, measured in the same session, are the robust figure:
+cnn_lstm 65× (training) / 62× (inference), lstm 74× (training) / 74× (inference), transformer 25× (training) / 30× (inference).
 
 ### Accuracy — "fails within 30 cycles" (same predictions, 100 official test engines, 25 positive)
 

@@ -1,9 +1,9 @@
-"""Google Drive-backed persistent storage for the whole project.
+"""Local persistent storage for the whole project (see backend.config for the folder layout).
 
-Used by every script in ``scripts/`` (see ``scripts/setup_environment.py`` and ``scripts/run_pipeline.py``)::
+Used by every script in ``scripts/``::
 
     from backend.storage import setup_storage, prepare_datasets, save_storage_page
-    paths = setup_storage()          # mounts Drive (Colab / Drive for desktop), creates the folder tree
+    paths = setup_storage()          # creates the folder tree under the project root
     prepare_datasets()               # downloads/extracts only what is missing
     save_storage_page()              # prints the storage report, writes reports/storage_status.html
 """
@@ -41,65 +41,24 @@ from .datasets import (
     verify_dataset,
     verify_zip,
 )
-from .drive import (
-    MOUNT_INSTRUCTIONS,
-    RECONNECT_INSTRUCTIONS,
-    DriveDisconnectedError,
-    DriveNotMountedError,
-    drive_guard,
+from .local import (
+    STORAGE_HELP,
+    StorageUnavailableError,
     ensure_project_structure,
-    is_drive_mounted,
-    mount_drive,
-    remount_drive,
-    require_drive,
+    require_storage,
     setup_storage,
+    storage_available,
+    storage_guard,
 )
 from .paths import ProjectPaths, paths
 from .status import save_storage_page, storage_report
 
 __all__ = [
-    "CheckpointManager",
-    "DatasetDownloadError",
-    "DatasetIntegrityError",
-    "DatasetNotReadyError",
-    "DATASETS",
-    "download_dataset",
-    "drive_guard",
-    "DriveDisconnectedError",
-    "DriveNotMountedError",
-    "ensure_project_structure",
-    "ExperimentLogger",
-    "extract_dataset",
-    "find_files",
-    "is_drive_mounted",
-    "list_models",
-    "load_config",
-    "load_dataframe",
-    "load_metadata",
-    "load_model",
-    "load_splits",
-    "mount_drive",
-    "MOUNT_INSTRUCTIONS",
-    "paths",
-    "prepare_datasets",
-    "ProjectPaths",
-    "RECONNECT_INSTRUCTIONS",
-    "remount_drive",
-    "require_dataset",
-    "require_drive",
-    "save_cleaned",
-    "save_config",
-    "save_dataframe",
-    "save_features",
-    "save_figure",
-    "save_metrics",
-    "save_model",
-    "save_report",
-    "save_result",
-    "save_splits",
-    "setup_storage",
-    "save_storage_page",
-    "storage_report",
-    "verify_dataset",
-    "verify_zip",
+    "CheckpointManager", "DatasetDownloadError", "DatasetIntegrityError", "DatasetNotReadyError", "DATASETS",
+    "download_dataset", "ensure_project_structure", "ExperimentLogger", "extract_dataset", "find_files",
+    "list_models", "load_config", "load_dataframe", "load_metadata", "load_model", "load_splits", "paths",
+    "prepare_datasets", "ProjectPaths", "require_dataset", "require_storage", "save_cleaned", "save_config",
+    "save_dataframe", "save_features", "save_figure", "save_metrics", "save_model", "save_report", "save_result",
+    "save_splits", "save_storage_page", "setup_storage", "STORAGE_HELP", "storage_available", "storage_guard",
+    "storage_report", "StorageUnavailableError", "verify_dataset", "verify_zip",
 ]

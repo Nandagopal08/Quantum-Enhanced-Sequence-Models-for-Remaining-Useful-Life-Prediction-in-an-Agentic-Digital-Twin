@@ -11,7 +11,7 @@ from ..agents.chat import ask
 from ..agents.graph import agent_specs, mermaid
 from ..agents.llm import llm_status
 from ..services import fleet
-from ..storage import require_drive
+from ..storage import require_storage
 from .common import sse
 
 router = APIRouter(prefix="/api/agents", tags=["agents"])
@@ -46,7 +46,7 @@ def specs():
 
 @router.post("/runs")
 def start(req: RunRequest):
-    require_drive()
+    require_storage()
     ids = req.asset_ids or fleet.default_assets(req.subset, req.n_assets)
     for aid in ids:
         fleet.parse_asset(aid)
@@ -56,14 +56,14 @@ def start(req: RunRequest):
 
 @router.get("/runs")
 def runs(limit: int = 30):
-    require_drive()
+    require_storage()
     return [{k: r[k] for k in ("id", "status", "request", "created_at", "updated_at", "error", "approval")}
             for r in db.list_rows(db.agent_runs, limit=limit)]
 
 
 @router.get("/runs/{run_id}")
 def run(run_id: str):
-    require_drive()
+    require_storage()
     row = db.get_row(db.agent_runs, run_id)
     if row is None:
         raise HTTPException(404, "run not found")
@@ -77,7 +77,7 @@ def run_events(run_id: str, request: Request):
 
 @router.post("/runs/{run_id}/approval")
 def approve(run_id: str, req: ApprovalRequest):
-    require_drive()
+    require_storage()
     try:
         runner.submit_approval(run_id, req.approved, req.reviewer, req.comment, req.asset_ids)
     except KeyError:
@@ -89,5 +89,5 @@ def approve(run_id: str, req: ApprovalRequest):
 
 @router.post("/ask")
 def ask_question(req: AskRequest):
-    require_drive()
+    require_storage()
     return ask(req.question)

@@ -9,7 +9,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from .. import jobs
 from ..datasets import cmapss, ims
 from ..services import fleet
-from ..storage import (DATASETS, download_dataset, extract_dataset, load_metadata, paths, require_drive,
+from ..storage import (DATASETS, download_dataset, extract_dataset, load_metadata, paths, require_storage,
                        verify_dataset, verify_zip)
 from ..storage.datasets import archive_path, dataset_specs, update_metadata
 from ..storage.fileio import read_json, sha256_file, utc_now
@@ -20,18 +20,23 @@ router = APIRouter(prefix="/api", tags=["datasets"])
 
 @router.get("/datasets")
 def list_datasets():
-    require_drive()
+    require_storage()
     meta = load_metadata()
-    return [{"spec": s, "status": verify_dataset(s["name"]), "metadata": meta.get(s["name"], {}),
-             "parts": {"cmapss": cmapss.available_subsets, "ims_bearings": ims.available_tests}[s["name"]]()}
-            for s in dataset_specs()]
+    parts = {"cmapss": cmapss.available_subsets, "ims_bearings": ims.available_tests}
+    out = []
+    for spec in dataset_specs():
+        status = verify_dataset(spec["name"])
+        # parts (FD001…, 1st_test…) exist only once a dataset is extracted; a fresh install lists [] instead of failing
+        out.append({"spec": spec, "status": status, "metadata": meta.get(spec["name"], {}),
+                    "parts": parts[spec["name"]]() if status["ready"] else []})
+    return out
 
 
 @router.post("/datasets/{name}/download")
 def download(name: str, force: bool = False):
     if name not in DATASETS:
         raise HTTPException(404, f"unknown dataset {name}")
-    require_drive()
+    require_storage()
 
     def work(progress):
         progress(0.05, "downloading (resumes automatically if interrupted)")
@@ -54,7 +59,7 @@ async def upload(name: str, file: UploadFile = File(...), allow_unofficial: bool
     The previously stored archive is kept as ``<name>.previous.zip``."""
     if name not in DATASETS:
         raise HTTPException(404, f"unknown dataset {name}")
-    require_drive()
+    require_storage()
     target = archive_path(name)
     part = target.with_name(target.name + ".upload")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -96,7 +101,7 @@ async def upload(name: str, file: UploadFile = File(...), allow_unofficial: bool
 
 @router.get("/analysis/cmapss/{subset}")
 def cmapss_eda(subset: str, refresh: bool = False):
-    require_drive()
+    require_storage()
     if not refresh:
         try:
             return saved_result("dataset_reports", f"cmapss_{subset}_eda")
@@ -108,7 +113,7 @@ def cmapss_eda(subset: str, refresh: bool = False):
 @router.get("/analysis/cmapss/{subset}/pipeline")
 def cmapss_pipeline(subset: str):
     """Preprocessing decisions (dropped sensors, features, unit split) — recomputed if not saved."""
-    require_drive()
+    require_storage()
     info = read_json(paths.splits("cmapss") / subset / "pipeline.json")
     if info is None:
         cmapss.prepare(cmapss.CmapssConfig(subset=subset))
@@ -118,7 +123,7 @@ def cmapss_pipeline(subset: str):
 
 @router.get("/analysis/ims/{test}")
 def ims_eda(test: str):
-    require_drive()
+    require_storage()
     try:
         return saved_result("dataset_reports", f"ims_{test}_eda")
     except FileNotFoundError:
@@ -133,7 +138,7 @@ def ims_eda(test: str):
 def ims_features(test: str, force: bool = False):
     if test not in ims.TESTS:
         raise HTTPException(404, f"unknown IMS test {test}")
-    require_drive()
+    require_storage()
 
     def work(progress):
         df = ims.extract_features(test, force=force, progress=lambda f: progress(0.05 + 0.85 * f, "extracting"))
@@ -148,7 +153,7 @@ def ims_features(test: str, force: bool = False):
 @router.delete("/datasets/{name}/partial")
 def delete_partial(name: str):
     """Remove a stalled partial download so the next download starts from scratch."""
-    require_drive()
+    require_storage()
     part = archive_path(name).with_name(archive_path(name).name + ".part")
     removed = part.exists()
     part.unlink(missing_ok=True)

@@ -1,0 +1,21 @@
+{
+  "experiment": "parameter_sensitivity",
+  "subset": "FD001",
+  "models": ["q_lstm", "c_lstm", "lstm"],
+  "seeds": [42, 43, 44],
+  "baseline": {"lr": 0.01, "batch": 32, "hidden": 8, "rnn_layers": 1, "window": 24, "epochs": 10,
+               "n_qubits": 4, "layers": 2, "optimizer": "adam"},
+  "factors": {
+    "lr": [0.001, 0.005, 0.01, 0.05],
+    "batch": [16, 32, 64],
+    "hidden": [4, 8, 16, 32],
+    "rnn_layers": [1, 2, 3],
+    "window": [12, 24, 36, 48],
+    "epochs": [10, 20, 30, 50],
+    "n_qubits": [2, 4, 6, 8],
+    "layers": [1, 2, 3, 4],
+    "optimizer": ["adam", "adamw", "sgd", "rmsprop"]
+  },
+  "applies_to": {"n_qubits": ["q_lstm", "c_lstm"], "layers": ["q_lstm"]},
+  "notes": "One factor at a time around the published configuration. 'layers' = variational layers of each circuit, which in this architecture also sets the circuit depth. Hidden dimension, LSTM layers, qubits and window change the model size; parameter counts are reported for every cell."
+}

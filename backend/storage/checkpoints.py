@@ -1,4 +1,4 @@
-"""Training checkpoints in Drive, so an interrupted Colab session can resume.
+"""Training checkpoints in local storage (``checkpoints/<category>/<run>/``), so an interrupted run can resume.
 
 Usage::
 
@@ -11,7 +11,7 @@ Usage::
                         metrics={"val_rmse": rmse})
     ckpt.save(final_state, epoch, final=True)
 
-Each checkpoint is serialised to local scratch, copied to Drive under a
+Each checkpoint is serialised to local scratch, then moved atomically into storage under a
 temporary name and renamed into place; ``index.json`` is updated last, so the
 index only ever points at complete files.
 """
@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from .drive import drive_guard, local_scratch_dir, require_drive
+from .local import storage_guard, local_scratch_dir, require_storage
 from .fileio import copy_file, read_json, utc_now, write_json
 from .paths import paths
 
@@ -45,7 +45,7 @@ def serialize(obj: Any, path: Path, fmt: str) -> None:
 
 
 def deserialize(path: Path, fmt: str, map_location: Any = None) -> Any:
-    # These files are written by this project into the user's own Drive, so full unpickling is expected.
+    # These files are written by this project into its own storage, so full unpickling is expected.
     if fmt == "torch":
         return _torch().load(path, map_location=map_location, weights_only=False)
     with open(path, "rb") as fh:
@@ -84,19 +84,19 @@ class CheckpointManager:
         return self.directory / "index.json"
 
     def list(self) -> list[dict]:
-        require_drive()
+        require_storage()
         return read_json(self.index_file, default={}).get("checkpoints", [])
 
     def latest(self) -> dict | None:
-        """Newest checkpoint entry whose file is actually present in Drive."""
-        with drive_guard("Reading checkpoints"):
+        """Newest checkpoint entry whose file is actually present on disk."""
+        with storage_guard("Reading checkpoints"):
             for entry in reversed(self.list()):
                 if (self.directory / entry["file"]).is_file():
                     return entry
         return None
 
     def save(self, state: Any, step: int, metrics: dict | None = None, final: bool = False) -> Path:
-        require_drive()
+        require_storage()
         ext = "pt" if self.format == "torch" else "pkl"
         filename = f"{'final' if final else 'ckpt'}_step{step:08d}.{ext}"
         local = local_scratch_dir("checkpoints", self.category, self.run_name) / filename
@@ -121,7 +121,7 @@ class CheckpointManager:
             return entries
         rolling = [e for e in entries if not e.get("final")]
         drop = rolling[:-self.keep_last]
-        with drive_guard("Pruning checkpoints"):
+        with storage_guard("Pruning checkpoints"):
             for entry in drop:
                 (self.directory / entry["file"]).unlink(missing_ok=True)
         dropped = {e["file"] for e in drop}
@@ -140,9 +140,27 @@ class CheckpointManager:
             return self.save(state_fn(), step, metrics)
         return None
 
+    def archive(self) -> Path | None:
+        """Move this run's checkpoints to ``checkpoints/<category>/_history/<run>/<time>/`` once training has
+        completed, so a later (re)training starts fresh instead of resuming a finished run."""
+        import shutil
+        from datetime import datetime
+
+        require_storage()
+        if not self.directory.is_dir() or not any(self.directory.iterdir()):
+            return None
+        target = self.directory.parent / "_history" / self.run_name / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        with storage_guard("Archiving checkpoints"):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(self.directory), str(target))
+            runs = sorted(target.parent.iterdir())
+            for old in runs[:-2]:                     # keep the last two completed runs' checkpoints
+                shutil.rmtree(old, ignore_errors=True)
+        return target
+
     def load(self, entry: dict, map_location: Any = None) -> Any:
-        require_drive()
-        with drive_guard(f"Loading checkpoint {entry['file']}"):
+        require_storage()
+        with storage_guard(f"Loading checkpoint {entry['file']}"):
             return deserialize(self.directory / entry["file"], entry.get("format", self.format), map_location)
 
     def load_latest(self, map_location: Any = None) -> tuple[Any, dict | None]:

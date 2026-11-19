@@ -1,6 +1,6 @@
 """macOS only: make PyTorch use Homebrew's libomp so PyTorch and XGBoost/LightGBM share one OpenMP runtime.
 
-Two OpenMP runtimes in one process segfault (exit code 139) or deadlock. Linux and Google Colab do not need this.
+Two OpenMP runtimes in one process segfault (exit code 139) or deadlock. Linux does not need this.
 
     brew install libomp
     python scripts/fix_macos_openmp.py [--venv .venv]

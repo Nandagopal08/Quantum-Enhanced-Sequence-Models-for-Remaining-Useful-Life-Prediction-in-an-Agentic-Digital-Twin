@@ -1,0 +1,16 @@
+{
+  "experiment": "complexity_analysis",
+  "models": ["q_lstm", "c_lstm", "q_transformer", "c_transformer", "q_cnn_lstm", "c_cnn_lstm", "lstm", "gru", "ridge", "random_forest"],
+  "repeats": 20,
+  "budget_s": 20.0,
+  "repeat_tag": "1",
+  "sweeps": {
+    "window": [[12, 24, 48, 96], ["q_lstm", "c_lstm", "lstm", "q_transformer"]],
+    "hidden": [[4, 8, 16, 32, 64], ["q_lstm", "c_lstm", "lstm"]],
+    "batch": [[1, 8, 32, 128], ["q_lstm", "c_lstm", "lstm"]],
+    "n_qubits": [[2, 4, 6, 8, 10, 12], ["q_lstm", "c_lstm"]],
+    "layers": [[1, 2, 4, 8], ["q_lstm"]],
+    "rnn_layers": [[1, 2, 3], ["q_lstm", "c_lstm", "lstm"]]
+  },
+  "notes": "Sequential, single-thread, one fresh process per configuration; run when the machine is otherwise idle and on mains power (Low Power Mode off). Base configuration: window 24, hidden 8, batch 32, 4 qubits, 2 variational layers, 1 recurrent layer. Change repeat_tag to measure again (cached measurements are otherwise reused)."
+}

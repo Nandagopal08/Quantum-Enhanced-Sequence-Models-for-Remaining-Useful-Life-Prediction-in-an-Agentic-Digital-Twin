@@ -36,19 +36,11 @@ function StorageBanner({ health, error }) {
   }
   const s = health?.storage;
   if (!s) return null;
-  if (!s.mounted) {
+  if (!s.available) {
     return (
       <div className="border-b border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-800">
-        <b>Google Drive is not mounted.</b> Downloads, training and saving are blocked until it is.
+        <b>Local storage is not available.</b> Downloads, training and saving are blocked until it is.
         <pre className="mt-1 whitespace-pre-wrap text-xs">{s.instructions}</pre>
-      </div>
-    );
-  }
-  if (!s.is_google_drive) {
-    return (
-      <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-900">
-        <b>Development storage mode:</b> data is saved to <code>{s.project_root || "a local folder"}</code>, <b>not Google Drive</b>.
-        Use Colab or Drive for desktop for persistent research storage.
       </div>
     );
   }
@@ -87,8 +79,8 @@ export default function AppLayout() {
           <button type="button" className="lg:hidden" onClick={() => setOpen(true)} aria-label="Open menu"><Menu className="h-5 w-5" /></button>
           <div className="truncate text-sm font-medium text-slate-700">Quantum-Enhanced Risk-Aware Counterfactual Agentic Digital Twin</div>
           <div className="ml-auto flex items-center gap-2">
-            {health && <Badge tone={health.storage.mounted ? (health.storage.is_google_drive ? "green" : "amber") : "red"}>
-              <HardDrive className="h-3 w-3" />{health.storage.is_google_drive ? "Google Drive" : health.storage.mode}</Badge>}
+            {health && <Badge tone={health.storage.available ? "green" : "red"}>
+              <HardDrive className="h-3 w-3" />{health.storage.available ? "local storage" : "storage unavailable"}</Badge>}
             {llm && <Badge tone={llm.available ? "green" : "slate"} title={llm.detail}>
               <Bot className="h-3 w-3" />{llm.available ? `${llm.provider}: ${llm.model}` : "LLM off (deterministic)"}</Badge>}
           </div>

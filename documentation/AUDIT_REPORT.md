@@ -1,5 +1,10 @@
 # Project audit — 2026-11-06 (second audit)
 
+> **Note (2026-11-09):** this report predates the conversion to fully local storage. Paths such as
+> `.dev_storage/experiments/comparison_reports/…` now live under the project folder (e.g.
+> `results/comparison_reports/…`); Colab / Google Drive steps mentioned here no longer apply. See
+> [LOCAL_MIGRATION_REPORT.md](LOCAL_MIGRATION_REPORT.md) for the mapping.
+
 Scope: every Python module in `backend/` and `scripts/`, the React app in `frontend/src/`, configuration,
 requirements, the virtual environment, tests, saved models and experiment outputs in `.dev_storage/`, and the
 documentation. Most of the quantum-sequence and agent code was written earlier in this same working session; it

@@ -31,6 +31,7 @@ g.add_argument("--n-train", type=int, default=1200, help="training windows")
 g.add_argument("--n-qubits", type=int, default=4)
 g.add_argument("--layers", type=int, default=2)
 g.add_argument("--rates", default="0.1,0.2,0.3,0.4,0.5", help="missing rates to evaluate")
+ap.add_argument("--retrain", action="store_true", help="replace existing trained models/reports (old versions archived)")
 a = ap.parse_args()
 
 
@@ -39,11 +40,12 @@ def main():
     out = {}
     if a.suite in ("qml", "all"):
         out["qml"] = w.quantum_qml_suite(a.subset, csv(a.qml_models), csv(a.qubits, int), n_train=a.qml_train,
-                                         epochs=a.qml_epochs)
+                                         epochs=a.qml_epochs, retrain=a.retrain)
     if a.suite in ("sequence", "all"):
         out["sequence"] = w.quantum_sequence_suite(a.subset, csv(a.seeds, int), csv(a.seq_models), a.epochs,
                                                    a.imputation_epochs, a.n_train, a.n_qubits, a.layers,
-                                                   csv(a.rates, float), verify_qiskit=True)
+                                                   csv(a.rates, float), verify_qiskit=True,
+                                                   retrain=a.retrain)
     if a.suite == "qiskit":
         out["qiskit"] = w.verify_with_qiskit(a.subset)
     return out

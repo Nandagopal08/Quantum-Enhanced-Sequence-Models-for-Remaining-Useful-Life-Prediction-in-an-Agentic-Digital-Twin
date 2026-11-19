@@ -1,14 +1,10 @@
-"""Set up the runtime: Python dependencies, system tools, Google Drive, project folders, and a stack check.
+"""Set up and check the local environment: Python packages, macOS fixes, hardware, and the storage folders.
 
-Local:
-    python scripts/setup_environment.py --storage-mode development --drive-root ./.dev_storage
-    python scripts/setup_environment.py --storage-mode desktop --drive-mount ~/Library/CloudStorage/GoogleDrive-<account>
+    python3.12 -m venv .venv
+    .venv/bin/python scripts/setup_environment.py                 # install requirements + check everything
+    .venv/bin/python scripts/setup_environment.py --check-only    # report only, change nothing
 
-Google Colab (the notebook is used only as a terminal):
-    %run scripts/setup_environment.py          # inside the kernel, so it can mount Google Drive itself
-    !python scripts/setup_environment.py       # works too once Drive is mounted
-
-Options: --skip-install (no pip/apt), --check-only (report only), --requirements FILE.
+Options: --skip-install (no pip), --check-only, --requirements FILE, --project-root PATH.
 This script imports nothing from ``backend`` until the dependencies are installed.
 """
 
@@ -16,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
 import logging
 import os
 import platform
@@ -30,55 +27,17 @@ CHECK = ["fastapi", "uvicorn", "pydantic", "sqlalchemy", "numpy", "pandas", "skl
          "catboost", "torch", "shap", "pennylane", "qiskit", "langchain_core", "langgraph", "py7zr", "pyarrow"]
 
 
-def in_colab() -> bool:
-    try:
-        importlib.import_module("google.colab")
-        return True
-    except ImportError:
-        return False
-
-
-def in_ipython_kernel() -> bool:
-    try:
-        from IPython import get_ipython
-
-        return get_ipython() is not None and hasattr(get_ipython(), "kernel")
-    except ImportError:
-        return False
-
-
 def sh(cmd: list[str], check: bool = True) -> int:
     log.info("$ %s", " ".join(cmd))
     return subprocess.run(cmd, check=check).returncode
 
 
-def mount_drive_in_colab() -> None:
-    mount = Path(os.environ.get("QADT_DRIVE_MOUNT", "/content/drive"))
-    if (mount / "MyDrive").is_dir():
-        log.info("Google Drive already mounted at %s", mount)
-        return
-    if in_ipython_kernel():
-        from google.colab import drive
-
-        drive.mount(str(mount))
-        return
-    raise SystemExit(
-        "Google Drive is not mounted. Colab can only mount Drive from the notebook kernel, so either run\n"
-        "    %run scripts/setup_environment.py\n"
-        "or first run the one-line Colab command\n"
-        "    from google.colab import drive; drive.mount('/content/drive')\n"
-        "and then re-run this script.")
-
-
-def install(requirements: Path, colab: bool) -> None:
+def install(requirements: Path) -> None:
     sh([sys.executable, "-m", "pip", "install", "-q", "-r", str(requirements)])
-    if colab or platform.system() == "Linux":
-        if not shutil.which("unrar") and shutil.which("apt-get"):
-            sh(["apt-get", "-qq", "install", "-y", "unrar"], check=False)     # IMS archive contains .rar files
-    elif platform.system() == "Darwin":
-        if not shutil.which("unrar"):
-            log.warning("unrar not found; IMS extraction will try py7zr/bsdtar. Optional: brew install rar")
+    if platform.system() == "Darwin":
         sh([sys.executable, str(ROOT / "scripts" / "fix_macos_openmp.py")], check=False)   # PyTorch/XGBoost OpenMP clash
+        if not shutil.which("unrar"):
+            log.info("unrar not found; the IMS archive's .rar parts are extracted with bsdtar (built into macOS)")
 
 
 def check_stack() -> dict:
@@ -93,64 +52,64 @@ def check_stack() -> dict:
         (log.info if not str(value).startswith("MISSING") else log.error)("  %-15s %s", name, value)
     node = shutil.which("node")
     log.info("  %-15s %s", "node", subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip()
-             if node else "not found (only needed to rebuild the dashboard)")
+             if node else "not found (needed for the React dashboard: brew install node)")
     dist = ROOT / "frontend" / "dist" / "index.html"
-    log.info("  %-15s %s", "dashboard", "built" if dist.exists() else "not built: cd frontend && npm install && npx vite build")
+    log.info("  %-15s %s", "dashboard", "built" if dist.exists() else "not built: cd frontend && npm install && npm run build")
     return report
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--storage-mode", choices=("colab", "desktop", "development"), default=None)
-    ap.add_argument("--drive-root", default=None)
-    ap.add_argument("--drive-mount", default=None)
+    ap.add_argument("--project-root", default=None, help="storage root (default: the repository folder)")
     ap.add_argument("--requirements", default=str(ROOT / "requirements.txt"))
     ap.add_argument("--skip-install", action="store_true")
     ap.add_argument("--check-only", action="store_true")
-    a, _ = ap.parse_known_args()          # tolerate extra args from %run
+    a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s", force=True)
-
-    colab = in_colab()
-    mode = a.storage_mode or os.environ.get("QADT_STORAGE_MODE") or ("colab" if colab else None)
-    if mode is None:
-        log.error("Not in Colab: choose --storage-mode desktop (Google Drive for desktop) or development "
-                  "(local folder, flagged in the UI).")
-        return 2
-    os.environ["QADT_STORAGE_MODE"] = mode
-    for flag, env in (("drive_root", "QADT_DRIVE_ROOT"), ("drive_mount", "QADT_DRIVE_MOUNT")):
-        if getattr(a, flag):
-            os.environ[env] = str(Path(getattr(a, flag)).expanduser().resolve())
-    log.info("Python %s on %s · Colab=%s · storage mode %s", platform.python_version(), platform.system(), colab, mode)
-
-    if colab and mode == "colab" and not a.check_only:
-        mount_drive_in_colab()
+    if a.project_root:
+        os.environ["QADT_PROJECT_ROOT"] = str(Path(a.project_root).expanduser().resolve())
+    log.info("Python %s on %s (%s)", platform.python_version(), platform.platform(), platform.machine())
+    if sys.version_info[:2] not in ((3, 11), (3, 12)):
+        log.warning("tested with Python 3.11–3.12; you are running %s", platform.python_version())
     if not (a.skip_install or a.check_only):
-        install(Path(a.requirements), colab)
+        install(Path(a.requirements))
     report = check_stack()
     missing = [k for k, v in report.items() if str(v).startswith("MISSING")]
-    if a.check_only:
-        return 1 if missing else 0
     if missing:
-        log.error("missing packages: %s", ", ".join(missing))
+        log.error("missing packages: %s (run without --check-only to install requirements.txt)", ", ".join(missing))
         return 1
 
     sys.path.insert(0, str(ROOT))
     from backend import config
-    from backend.storage import DriveNotMountedError
-    from backend.workflows import setup_storage_step
+    from backend.device import hardware_report
+    from backend.storage import StorageUnavailableError
 
     config.reset_config()
+    hw = hardware_report()
+    log.info("hardware: %s · %s CPUs · %s GB memory · PyTorch %s · MPS %s", hw["cpu"], hw["cpus"], hw["memory_gb"],
+             hw["torch"], "available" if hw["mps_available"] else "not available")
+    log.info("devices: classical PyTorch models → %s · quantum circuit simulation → %s (QADT_DEVICE to override)",
+             hw["classical_device"], hw["quantum_device"])
+    if a.check_only:
+        log.info("storage root would be %s", config.get_config().project_root)
+        return 0
+    from backend.workflows import setup_storage_step
+
     try:
-        info = setup_storage_step(mount=mode == "desktop")
-    except DriveNotMountedError as exc:
+        info = setup_storage_step()
+    except StorageUnavailableError as exc:
         log.error("%s", exc)
         return 2
-    log.info("ready: project storage at %s (Google Drive: %s)", info["root"], info["google_drive"])
-    log.info("next: python scripts/run_pipeline.py   (or the individual scripts in scripts/)")
+    free = shutil.disk_usage(info["root"]).free / 2**30
+    log.info("local storage ready at %s (%.0f GB free; the datasets need about 8 GB)", info["root"], free)
+    legacy = ROOT / ".dev_storage"
+    if legacy.is_dir() and any(legacy.iterdir()):
+        log.warning("found an old .dev_storage folder: move it into the new layout with "
+                    "python scripts/migrate_storage.py --apply")
+    log.info("next: python scripts/download_datasets.py, then python scripts/run_pipeline.py --profile standard")
+    print(json.dumps({"hardware": hw, "storage_root": info["root"]}, indent=1))
     return 0
 
 
 if __name__ == "__main__":
-    code = main()
-    if code and not in_ipython_kernel():
-        sys.exit(code)
+    sys.exit(main())

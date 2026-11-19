@@ -18,7 +18,7 @@ export default function AgentOnly() {
             <h1 className="text-lg font-semibold text-slate-900">Missing-Data Maintenance Agent</h1>
             <p className="text-xs text-slate-500">Imputes missing sensor values and forecasts remaining useful life with quantum sequence models (NASA C-MAPSS FD001)</p>
           </div>
-          {health.data?.storage?.mode === "development" && <Badge tone="amber">development storage</Badge>}
+          {health.data?.storage && !health.data.storage.available && <Badge tone="red">storage unavailable</Badge>}
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-4 pb-10">

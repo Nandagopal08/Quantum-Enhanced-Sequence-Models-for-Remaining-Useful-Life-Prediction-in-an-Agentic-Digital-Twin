@@ -13,16 +13,13 @@ export default function StorageManagement() {
         <PageHeader title="Storage Management" />
         <ErrorBox error={s.error} code={s.code} onRetry={s.reload} />
         <div className="mt-4"><Notice tone="warn">
-          <b>How to connect Google Drive</b>
-          <pre className="mt-2 whitespace-pre-wrap text-xs">{`In Colab (the notebook is only a terminal for the Python scripts):
-    %run scripts/setup_environment.py        # mounts Drive, installs dependencies
-    !python scripts/run_backend.py --tunnel  # starts this API, prints a private dashboard link
+          <b>How to fix local storage</b>
+          <pre className="mt-2 whitespace-pre-wrap text-xs">{`All data is stored in the project folder (datasets/, models/, checkpoints/, logs/, results/).
+Check that the folder exists and is writable, or use another folder:
 
-If the mount dropped ("Transport endpoint is not connected"), re-run:
-    %run scripts/setup_environment.py
-
-On a desktop with Google Drive for desktop:
-    QADT_STORAGE_MODE=desktop QADT_DRIVE_MOUNT=~/Library/CloudStorage/GoogleDrive-<account>`}</pre>
+    export QADT_PROJECT_ROOT=/path/to/a/writable/folder
+    python scripts/setup_environment.py
+    python scripts/run_backend.py`}</pre>
         </Notice></div>
       </>
     );
@@ -30,20 +27,18 @@ On a desktop with Google Drive for desktop:
   const { info, report: r } = s.data;
   return (
     <>
-      <PageHeader title="Storage Management" description="Everything the project persists: datasets, models, checkpoints, results and reports. Google Drive is the permanent store; local scratch is temporary only."
+      <PageHeader title="Storage Management" description="Everything the project persists locally: datasets, models, checkpoints, logs, results and reports. Only the scratch folder is temporary."
         actions={<><Button variant="secondary" onClick={s.reload}>Rescan</Button><Button variant="secondary" icon={HardDrive} loading={init.loading} onClick={async () => { await init.run(); s.reload(); }}>Create missing folders</Button></>} />
-      {!info.is_google_drive && <Notice tone="warn">Development mode: data is stored in a local folder, not Google Drive.</Notice>}
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Storage mode" value={info.mode} hint={info.is_google_drive ? "Google Drive" : "local folder"} tone={info.is_google_drive ? "good" : "warn"} />
+        <Stat label="Storage" value="local" hint={info.available ? "persistent, writable" : "not available"} tone={info.available ? "good" : "bad"} />
         <Stat label="This project" value={fmt.bytes(r.project_size_bytes)} />
-        <Stat label={info.is_google_drive ? "Drive free" : "Disk free"} value={fmt.bytes(r.drive_free_bytes)} hint={`of ${fmt.bytes(r.drive_total_bytes)}`} />
+        <Stat label="Disk free" value={fmt.bytes(r.disk_free_bytes)} hint={`of ${fmt.bytes(r.disk_total_bytes)}`} />
         <Stat label="Checkpointed runs" value={r.checkpoints.length} />
       </div>
-      <div className="mt-3"><ProgressBar value={r.drive_used_bytes / r.drive_total_bytes} label="Used space" /></div>
+      <div className="mt-3"><ProgressBar value={r.disk_used_bytes / r.disk_total_bytes} label="Used disk space" /></div>
       <Card className="mt-4" title="Paths">
         <dl className="grid gap-2 text-sm sm:grid-cols-3">
           <div><dt className="text-xs text-slate-500">Project root (persistent)</dt><dd className="break-all font-mono text-xs">{r.project_root}</dd></div>
-          <div><dt className="text-xs text-slate-500">Drive mount</dt><dd className="break-all font-mono text-xs">{r.drive_mount}</dd></div>
           <div><dt className="text-xs text-slate-500">Local scratch (temporary)</dt><dd className="break-all font-mono text-xs">{r.local_scratch}</dd></div>
         </dl>
       </Card>
@@ -55,7 +50,7 @@ On a desktop with Google Drive for desktop:
             { key: "extracted", label: "Extracted", align: "right", render: (d) => `${d.file_count.toLocaleString()} files · ${fmt.bytes(d.size_bytes)}` },
             { key: "download_date", label: "Downloaded" }]} />
         </Card>
-        <Card title="Model checkpoints" subtitle="Training resumes from the latest checkpoint after a runtime disconnect">
+        <Card title="Model checkpoints" subtitle="Stored in checkpoints/; training resumes from the latest one after an interruption">
           <Table rows={r.checkpoints} rowKey={(c) => c.path} empty="No checkpoints yet" maxHeight={300} columns={[
             { key: "run_name", label: "Run" }, { key: "category", label: "Category" },
             { key: "count", label: "Kept", align: "right" }, { key: "latest_step", label: "Latest step", align: "right" },

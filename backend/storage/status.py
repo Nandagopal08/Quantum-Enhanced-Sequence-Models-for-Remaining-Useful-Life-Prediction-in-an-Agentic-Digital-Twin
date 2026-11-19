@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ..config import PROJECT_DIRS
 from .datasets import DATASETS, load_metadata, verify_dataset
-from .drive import DriveNotMountedError, drive_guard, require_drive
+from .local import StorageUnavailableError, storage_guard, require_storage
 from .fileio import human_size, read_json, tree_stats, utc_now, write_text
 from .paths import MODEL_CATEGORIES, paths
 
@@ -37,17 +37,17 @@ def _folder_listing(folder: Path, recursive: bool) -> list[dict]:
 def _checkpoint_runs() -> list[dict]:
     runs = []
     for category in MODEL_CATEGORIES:
-        base = paths.models(category)
+        base = paths.root / "checkpoints" / category          # checkpoints/<category>/<run>/index.json
         if not base.is_dir():
             continue
-        for index_file in sorted(base.glob("*/checkpoints/index.json")):
+        for index_file in sorted(base.glob("*/index.json")):
             index = read_json(index_file, default={}) or {}
             entries = index.get("checkpoints", [])
             present = [e for e in entries if (index_file.parent / e["file"]).is_file()]
             latest = present[-1] if present else None
             runs.append({
                 "category": category,
-                "run_name": index_file.parent.parent.name,
+                "run_name": index_file.parent.name,
                 "path": str(index_file.parent),
                 "count": len(present),
                 "size_bytes": sum(e.get("size_bytes", 0) for e in present),
@@ -59,10 +59,10 @@ def _checkpoint_runs() -> list[dict]:
 
 
 def storage_report() -> dict:
-    """Collect everything the storage page shows. Raises if Drive is not mounted."""
-    config = require_drive()
-    with drive_guard("Building storage report"):
-        usage = shutil.disk_usage(config.drive_mount if config.is_google_drive else config.project_root)
+    """Collect everything the storage page shows. Raises if the storage folder is unusable."""
+    config = require_storage()
+    with storage_guard("Building storage report"):
+        usage = shutil.disk_usage(config.project_root)
         folders = []
         for rel in PROJECT_DIRS:
             folder = config.project_root / rel
@@ -84,12 +84,11 @@ def storage_report() -> dict:
             "generated_at": utc_now(),
             "project_root": str(config.project_root),
             "storage_mode": config.storage_mode,
-            "is_google_drive": config.is_google_drive,
-            "drive_mount": str(config.drive_mount),
+            "storage_mode": config.storage_mode,
             "local_scratch": str(config.local_scratch),
-            "drive_total_bytes": usage.total,
-            "drive_used_bytes": usage.used,
-            "drive_free_bytes": usage.free,
+            "disk_total_bytes": usage.total,
+            "disk_used_bytes": usage.used,
+            "disk_free_bytes": usage.free,
             "project_size_bytes": sum(f["size_bytes"] for f in folders),
             "datasets": datasets,
             "checkpoints": _checkpoint_runs(),
@@ -103,8 +102,8 @@ def storage_report() -> dict:
 def format_text(report: dict) -> str:
     lines = [
         f"Project root : {report['project_root']}",
-        f"Drive        : {human_size(report['drive_used_bytes'])} used of {human_size(report['drive_total_bytes'])}"
-        f" ({human_size(report['drive_free_bytes'])} free); project uses {human_size(report['project_size_bytes'])}",
+        f"Disk         : {human_size(report['disk_used_bytes'])} used of {human_size(report['disk_total_bytes'])}"
+        f" ({human_size(report['disk_free_bytes'])} free); project uses {human_size(report['project_size_bytes'])}",
         "", "Datasets",
     ]
     for d in report["datasets"]:
@@ -155,16 +154,16 @@ def _e(value) -> str:
 
 
 def render_html(report: dict) -> str:
-    used_pct = 100 * report["drive_used_bytes"] / max(report["drive_total_bytes"], 1)
+    used_pct = 100 * report["disk_used_bytes"] / max(report["disk_total_bytes"], 1)
     ready = sum(d["ready"] for d in report["datasets"])
     out = [f"<style>{_CSS}</style><div class='qadt'>",
            "<h2>Project storage</h2>",
-           f"<div class='muted'>Google Drive · <code>{_e(report['project_root'])}</code> · "
+           f"<div class='muted'>Local storage · <code>{_e(report['project_root'])}</code> · "
            f"generated {_e(report['generated_at'])}</div>",
            "<div class='tiles'>",
-           f"<div class='tile'><span class='muted'>Drive used</span><b>{human_size(report['drive_used_bytes'])}</b>"
-           f"<span class='muted'>of {human_size(report['drive_total_bytes'])}, "
-           f"{human_size(report['drive_free_bytes'])} free</span>"
+           f"<div class='tile'><span class='muted'>Disk used</span><b>{human_size(report['disk_used_bytes'])}</b>"
+           f"<span class='muted'>of {human_size(report['disk_total_bytes'])}, "
+           f"{human_size(report['disk_free_bytes'])} free</span>"
            f"<div class='bar'><i style='width:{used_pct:.1f}%'></i></div></div>",
            f"<div class='tile'><span class='muted'>This project</span><b>{human_size(report['project_size_bytes'])}</b></div>",
            f"<div class='tile'><span class='muted'>Datasets ready</span><b>{ready} / {len(report['datasets'])}</b></div>",
@@ -213,8 +212,7 @@ def render_html(report: dict) -> str:
         out.append(f"<details><summary>{label}</summary><div class='scroll'><table>{rows}</table></div>{tail}</details>")
 
     out.append(f"<h3>Paths</h3><table>"
-               f"<tr><td>Project root (Drive)</td><td><code>{_e(report['project_root'])}</code></td></tr>"
-               f"<tr><td>Drive mount</td><td><code>{_e(report['drive_mount'])}</code></td></tr>"
+               f"<tr><td>Project root</td><td><code>{_e(report['project_root'])}</code></td></tr>"
                f"<tr><td>Local scratch (temporary, not persisted)</td><td><code>{_e(report['local_scratch'])}</code></td></tr>"
                f"</table></div>")
     return "".join(out)
@@ -222,15 +220,15 @@ def render_html(report: dict) -> str:
 
 def render_error_html(message: str) -> str:
     return (f"<style>{_CSS}</style><div class='qadt'><h2>Project storage</h2><div class='err'>"
-            f"<span class='bad'>Google Drive is not available</span><pre>{_e(message)}</pre></div></div>")
+            f"<span class='bad'>Local storage is not available</span><pre>{_e(message)}</pre></div></div>")
 
 
 def save_storage_page(save: bool = True) -> dict | None:
     """Print the storage report and write an HTML copy to ``reports/storage_status.html``.
-    Prints the mounting instructions instead when Drive is missing."""
+    Prints what to fix instead when the storage folder is unusable."""
     try:
         report = storage_report()
-    except DriveNotMountedError as exc:
+    except StorageUnavailableError as exc:
         print(exc)
         return None
     if save:
@@ -243,7 +241,7 @@ def save_storage_page(save: bool = True) -> dict | None:
 def print_status() -> int:
     try:
         print(format_text(storage_report()))
-    except DriveNotMountedError as exc:
+    except StorageUnavailableError as exc:
         print(exc)
         return 1
     return 0

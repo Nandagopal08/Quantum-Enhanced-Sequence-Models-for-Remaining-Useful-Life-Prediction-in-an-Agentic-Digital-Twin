@@ -47,6 +47,7 @@ class SeqModelConfig:
     kernel: int = 4                 # quanvolution patch length (cnn_lstm)
     stride: int = 2                 # quanvolution stride (forced to 1 for task="sequence")
     device: str = "default.qubit"
+    rnn_layers: int = 1             # stacked recurrent layers (lstm arch only; 1 = the published architecture)
 
     @property
     def arch(self) -> str:
@@ -201,6 +202,8 @@ class SeqModel(nn.Module):
         H = cfg.hidden
         if cfg.arch == "lstm":
             self.body = QLSTM(cfg.n_features, H, block)
+            if cfg.rnn_layers > 1:      # extra layers get their own parameters; with 1 layer the state dict is unchanged
+                self.stack = nn.ModuleList([QLSTM(H, H, block) for _ in range(cfg.rnn_layers - 1)])
         elif cfg.arch == "transformer":
             self.proj = nn.Linear(cfg.n_features, H)
             self.pos = nn.Parameter(torch.randn(1, cfg.window, H) * 0.02)
@@ -215,6 +218,8 @@ class SeqModel(nn.Module):
         a = self.cfg.arch
         if a == "lstm":
             h = self.body(x)
+            for layer in getattr(self, "stack", ()):
+                h = layer(h)
         elif a == "transformer":
             h = self.body(self.proj(x) + self.pos[:, :x.shape[1]])
         else:

@@ -12,7 +12,7 @@ flowchart TD
     Q["Quantum (PennyLane)<br/>VQC · quantum kernel · hybrid QNN · QAOA"]
     DT["Digital twin · risk engine · counterfactuals · QUBO solvers (MILP · greedy · SA) · XAI"]
     DS["Dataset pipelines<br/>C-MAPSS (RUL) · IMS (vibration features)"]
-    ST[("Google Drive<br/>datasets · models · checkpoints · reports · SQLite DB")]
+    ST[("Local storage (project folder)<br/>datasets · models · checkpoints · logs · results · SQLite DB")]
 
     UI -- "Axios / EventSource" --> API
     API --> JOBS
@@ -61,19 +61,22 @@ flowchart LR
 ## Data flow and storage
 
 ```
-Google Drive  /content/drive/MyDrive/Quantum_Agentic_Digital_Twin/
-├── datasets/raw|processed|features|dataset_reports      ← backend/storage/datasets.py, backend/datasets/*
-├── models/classical_ai|quantum_ai|agentic_ai            ← model.pt + model_info.json, checkpoints/, agent run traces
-├── digital_twin/simulation_results|equipment_states
-├── experiments/training_logs|evaluation_metrics|comparison_reports, qadt.db (SQLite)
-├── optimization/qaoa_results|maintenance_schedules
-├── explainability/shap|counterfactuals
-├── visualizations/  reports/  configuration/app_settings.json
+<project root>  (default: the repository folder; QADT_PROJECT_ROOT to change)
+├── datasets/raw/<dataset>/            ← archives (backend/storage/datasets.py)
+├── datasets/processed/<dataset>/, datasets/processed/features/   ← extracted data, features, splits (backend/datasets/*)
+├── datasets/metadata/                 ← dataset_metadata.json, EDA and labelling reports
+├── models/classical_ai|quantum_ai|agentic_ai/<name>/   ← model.pt / model.pkl + model_info.json; agent run traces
+├── checkpoints/<category>/<run>/      ← per-epoch training checkpoints (archived to _history/ when training completes)
+├── logs/training/, logs/scripts/
+├── results/comparison_reports|evaluation_metrics|digital_twin|optimization|explainability|visualizations, qadt.db
+├── reports/                           ← generated docs, verification and migration reports
+└── configs/                           ← app_settings.json, pipeline_state.json
 ```
 
-All writes are atomic (temp file + `os.replace`); every storage call goes through `require_drive()`, which
-raises with mounting instructions instead of falling back to local disk. `/content/qadt_scratch` is used only
-for temporary serialisation.
+All writes are atomic (temp file + `os.replace`); every storage call goes through `require_storage()`
+(`backend/storage/local.py`), which stops with a clear error when the folder is unusable. `<project>/.scratch` is used
+only for temporary serialisation. Device selection (`backend/device.py`): classical PyTorch models on MPS/CUDA/CPU,
+quantum simulation always on the CPU.
 
 ## Code layout
 
@@ -87,23 +90,45 @@ for temporary serialisation.
 | `backend/classical_models/` | RUL models, anomaly detectors, metrics, PyTorch networks |
 | `backend/quantum_models/` | PennyLane experiments (`qml.py`); Quantum LSTM / Transformer / CNN-LSTM and classical twins (`qseq.py`, `seq_experiments.py`); Qiskit execution and verification (`qiskit_backend.py`) |
 | `backend/missing_data/` | Missingness masks (MCAR, block outages), profiling, baseline imputers |
+| `backend/research/` | Research evaluation framework: `common.py` (run cache `results/research_runs/`, resumable parallel single-thread workers, tables, plots), `tasks.py` (training/evaluation tasks), `models.py` (standard LSTM/GRU, ridge, random forest), one module per experiment (`sensitivity`, `ablation`, `statistical`, `missing`, `latam` + `latam_data`, `complexity`) and `report.py` (consolidated report from saved results) |
+| `experiments/` | One folder per research experiment with its `config.json` (see experiments/README.md) |
 | `backend/workflows.py` | One function per pipeline stage, called by the scripts |
 | `backend/risk/`, `digital_twin/`, `counterfactual/`, `optimization/`, `explainability/` | Domain engines |
 | `backend/services/fleet.py` | Asset IDs → data, models, predictions, twins (cached) |
-| `backend/storage/` | Google Drive layer (mount, datasets, checkpoints, artefacts, storage page) |
+| `backend/storage/` | local storage layer (availability, datasets, checkpoints, artefacts, history, storage page) |
+| `backend/device.py` | hardware detection and PyTorch device selection |
 | `backend/db.py`, `jobs.py`, `events.py`, `settings.py` | Database, background jobs, SSE bus, configurable assumptions |
 | `frontend/src/` | `pages/` (15), `layouts/`, `components/`, `hooks/`, `services/api.js` |
 | `scripts/` | Python entry points for every stage (`setup_environment.py` … `run_pipeline.py`, `run_backend.py`); see INSTALLATION_AND_EXECUTION.md. No notebooks. |
+
+## Research experiments
+
+```
+experiments/<name>/config.json ──► scripts/run_<name>.py ──► backend/research/<module>.run(config)
+                                                              │  specs (model, seed, overrides)
+                                                              ▼
+                       results/research_runs/<hash>.json ◄── run_specs: missing runs only, parallel
+                       (one file per finished run, reused)    single-thread processes (spawn, fresh each)
+                                                              │
+                                                              ▼
+                     results/<name>/<timestamp>/{summary.json, tables/, figures/}  (+ LATEST pointer)
+                                                              │
+                                                              ▼
+                     reports/ADDITIONAL_RESEARCH_EXPERIMENTS_REPORT.md  (backend/research/report.py)
+```
+
+The quantum and twin models are trained by the published `seq_experiments.train_rul`; new options (`rnn_layers`,
+`optimizer`) default to the published values. The backend never starts these experiments.
 
 ## Module layout vs. the requested structure
 
 The requested layout (`backend/data/`, `classical_ai/`, `quantum_ai/`, `*_routes.py`, one file per agent…) is met
 by responsibility; file names differ where the existing modules already separate the same concerns and renaming
-would break saved-model pickles in Drive and every import:
+would break saved-model pickles and every import:
 
 | Requested | Implemented as |
 |---|---|
-| `backend/data/` (drive manager, downloader, validator, loaders, preprocessing, features, EDA) | `backend/storage/` (Drive, download, verify, checkpoints, artefacts) + `backend/datasets/cmapss.py`, `ims.py` (load, preprocess, features, EDA) + `backend/missing_data/` |
+| `backend/data/` (storage manager, downloader, validator, loaders, preprocessing, features, EDA) | `backend/storage/` (local storage, download, verify, checkpoints, artefacts) + `backend/datasets/cmapss.py`, `ims.py` (load, preprocess, features, EDA) + `backend/missing_data/` |
 | `backend/classical_ai/` | `backend/classical_models/` (`rul.py`, `anomaly.py`, `nets.py`, `metrics.py`) |
 | `backend/quantum_ai/` | `backend/quantum_models/` (`qml.py` VQC/kernel/QNN, `qseq.py` + `seq_experiments.py`, `qiskit_backend.py`) |
 | `backend/api/*_routes.py` | `backend/api/` (`datasets.py`, `training.py`, `assets.py`, `optimization.py`, `agents.py`, `qseq.py`, `system.py`) |
@@ -118,7 +143,7 @@ would break saved-model pickles in Drive and every import:
 |---|---|---|---|
 | Static files | Only files inside `frontend/dist` are served; `../` in any encoding falls back to `index.html`; unknown `/api/*` → 404 | `backend/main.py` | `test_security.py::test_static_route_*` |
 | Result files | `/api/files/{area}/{name}` resolves inside the result area, image/HTML suffixes only | `backend/api/assets.py` | `test_result_file_endpoint_is_confined` |
-| Authentication | `QADT_API_TOKEN` (generated by `run_backend.py --tunnel`) required on every `/api` call except `/api/health`; constant-time byte comparison | `backend/main.py` | `test_token_required_when_configured` |
+| Authentication | optional `QADT_API_TOKEN` (`run_backend.py --token`) required on every `/api` call except `/api/health`; constant-time byte comparison | `backend/main.py` | `test_token_required_when_configured` |
 | Token hygiene | `Referrer-Policy: no-referrer`; the dashboard removes `?token=` from the address bar after storing it | `main.py`, `services/api.js` | `test_security_headers_and_cors` |
 | Docs exposure | `/docs`, `/redoc`, `/openapi.json` disabled when a token is set | `backend/main.py` | `test_docs_and_schema_hidden_when_token_set` |
 | CORS | Allow-list from `QADT_CORS_ORIGINS` (default: local dev origins); the dashboard is same-origin | `backend/main.py` | `test_security_headers_and_cors` |
@@ -127,8 +152,8 @@ would break saved-model pickles in Drive and every import:
 | Dataset upload | ≤ `QADT_MAX_UPLOAD_BYTES` (2 GiB), valid ZIP, SHA-256 must equal the official NASA archive unless `allow_unofficial=true`; previous archive kept | `backend/api/datasets.py` | `test_dataset_upload_limits_*` |
 | Archive extraction | Members confined to the destination (zip-slip), total size ≤ `QADT_MAX_EXTRACT_BYTES` (20 GiB) | `backend/storage/datasets.py` | `test_zip_slip_is_rejected`, `test_zip_bomb_guard` |
 | Agent requests | Asset id pattern, missing rate in [0, 1), uploaded windows ≤ 500 × 64 | `backend/api/qseq.py` | `test_agent_request_limits` |
-| Error messages | Absolute storage paths replaced by `<project>` / `<scratch>` / `<drive>` | `backend/api/common.py` | `test_error_messages_do_not_leak_storage_paths` |
-| Secrets | LLM keys only from the environment (never stored in settings or returned by the API); Drive credentials are handled by Google's mount, never by this code | `backend/agents/llm.py` | — |
+| Error messages | Absolute storage paths replaced by `<project>` / `<scratch>` | `backend/api/common.py` | `test_error_messages_do_not_leak_storage_paths` |
+| Secrets | LLM keys only from the environment (never stored in settings or returned by the API); No cloud credentials are used; are handled by Google's mount, never by this code | `backend/agents/llm.py` | — |
 
-Residual risks: the public tunnel URL plus token is a bearer secret (anyone holding the link has full access); no
+Residual risks: the backend binds to 127.0.0.1 by default; if it is exposed with `--host`, the token is a bearer secret; no
 rate limiting; the optional Ollama installer in `run_backend.py --ollama-model` runs the vendor's shell script.

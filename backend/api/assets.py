@@ -13,7 +13,7 @@ from ..counterfactual.scenarios import AssetState, compare_scenarios
 from ..digital_twin.twin import SimulationParams
 from ..explainability import explain as xai
 from ..services import fleet
-from ..storage import paths, require_drive, save_result
+from ..storage import paths, require_storage, save_result
 from .common import saved_results
 
 router = APIRouter(prefix="/api", tags=["assets"])
@@ -48,25 +48,25 @@ class MaintenanceRecord(BaseModel):
 
 @router.get("/fleet/turbofan")
 def fleet_turbofan(subset: str = "FD001", model: str | None = None):
-    require_drive()
+    require_storage()
     return fleet.fleet_overview(subset, model)
 
 
 @router.get("/fleet/bearings")
 def fleet_bearings(test: str = "2nd_test", model: str | None = None, as_of: int | None = None):
-    require_drive()
+    require_storage()
     return fleet.bearing_overview(test, model, as_of)
 
 
 @router.get("/assets/{asset_id}/prediction")
 def prediction(asset_id: str, model: str | None = None, as_of: int | None = None):
-    require_drive()
+    require_storage()
     return fleet.asset_prediction(asset_id, model, as_of)
 
 
 @router.get("/twin/{asset_id}/state")
 def twin_state(asset_id: str, model: str | None = None, as_of: int | None = None):
-    require_drive()
+    require_storage()
     a = fleet.parse_asset(asset_id)
     hist = db.list_rows(db.maintenance_events, asset_id=asset_id)
     if a.kind == "turbofan":
@@ -80,7 +80,7 @@ def twin_state(asset_id: str, model: str | None = None, as_of: int | None = None
 
 @router.get("/twin/{asset_id}/playback")
 def twin_playback(asset_id: str, model: str | None = None, as_of: int | None = None, stride: int = 1):
-    require_drive()
+    require_storage()
     a = fleet.parse_asset(asset_id)
     if a.kind == "turbofan":
         return fleet.turbofan_twin(asset_id, model).playback()
@@ -89,7 +89,7 @@ def twin_playback(asset_id: str, model: str | None = None, as_of: int | None = N
 
 @router.post("/twin/{asset_id}/simulate")
 def twin_simulate(asset_id: str, req: SimulateRequest):
-    require_drive()
+    require_storage()
     params = SimulationParams(horizon=req.horizon, load=req.load, maintenance_at=req.maintenance_at,
                               samples=req.samples, seed=req.seed)
     result = fleet.simulate(asset_id, params, req.model, req.as_of)
@@ -99,13 +99,13 @@ def twin_simulate(asset_id: str, req: SimulateRequest):
 
 @router.get("/maintenance/events")
 def maintenance_events(asset_id: str | None = None, limit: int = 200):
-    require_drive()
+    require_storage()
     return db.list_rows(db.maintenance_events, limit=limit, asset_id=asset_id)
 
 
 @router.post("/twin/{asset_id}/maintenance")
 def record_maintenance(asset_id: str, rec: MaintenanceRecord):
-    require_drive()
+    require_storage()
     fleet.parse_asset(asset_id)
     return db.insert_row(db.maintenance_events, id=db.new_id(), asset_id=asset_id, action=rec.action,
                          scheduled_for=rec.scheduled_for, status=rec.status, approved_by=rec.performed_by,
@@ -114,7 +114,7 @@ def record_maintenance(asset_id: str, rec: MaintenanceRecord):
 
 @router.post("/counterfactual")
 def counterfactual(req: CounterfactualRequest):
-    require_drive()
+    require_storage()
     p = fleet.asset_prediction(req.asset_id, req.model, req.as_of)
     if p["rul_pred"] is None:
         raise HTTPException(409, "this bearing shows no upward degradation trend yet, so there is no time-to-failure "
@@ -130,7 +130,7 @@ def counterfactual(req: CounterfactualRequest):
 
 @router.get("/explain/asset/{asset_id}")
 def explain_asset(asset_id: str, model: str | None = None):
-    require_drive()
+    require_storage()
     a = fleet.parse_asset(asset_id)
     if a.kind == "turbofan":
         tw = fleet.turbofan_twin(asset_id, model)
@@ -150,7 +150,7 @@ class ExplainModelRequest(BaseModel):
 
 @router.post("/explain/model")
 def explain_model(req: ExplainModelRequest):
-    require_drive()
+    require_storage()
 
     def work(progress):
         m = fleet.rul_model(req.model, req.subset)
@@ -161,14 +161,14 @@ def explain_model(req: ExplainModelRequest):
 
 @router.get("/explain/reports")
 def explain_reports():
-    require_drive()
+    require_storage()
     return [{"name": r["name"], "saved_at": r["modified"], **r["data"]} for r in saved_results("shap", "rul_")]
 
 
 @router.get("/files/{area}/{name}")
 def project_file(area: str, name: str):
     """Serve a generated image (e.g. a SHAP plot) from a project result area."""
-    require_drive()
+    require_storage()
     folder = paths.area(area).resolve()
     target = (folder / name).resolve()
     if folder not in target.parents or target.suffix.lower() not in (".png", ".svg", ".html"):

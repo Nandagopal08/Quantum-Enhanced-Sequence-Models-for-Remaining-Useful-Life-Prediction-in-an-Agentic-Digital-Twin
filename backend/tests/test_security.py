@@ -41,7 +41,7 @@ def test_static_route_serves_dashboard_but_never_files_outside_dist(client):
     asset = next((ROOT / "frontend" / "dist" / "assets").glob("*.js"))
     r = client.get(f"/assets/{asset.name}")
     assert r.status_code == 200 and "javascript" in r.headers["content-type"]        # positive case
-    secrets = [b"fastapi", b"qadt-dashboard", b"QADT_STORAGE_MODE", b"import "]
+    secrets = [b"fastapi", b"qadt-dashboard", b"QADT_PROJECT_ROOT", b"import "]
     for p in ("/%2e%2e/%2e%2e/requirements.txt", "/..%2F..%2Frequirements.txt", "/%2e%2e/package.json",
               "/%2e%2e%2f%2e%2e%2f.env.example", "/assets/..%2F..%2F..%2Fbackend%2Fmain.py",
               "/%2e%2e/%2e%2e/backend/config.py", "//etc/passwd", "/%2F%2Fetc%2Fpasswd"):
@@ -79,8 +79,7 @@ def test_docs_and_schema_hidden_when_token_set(project):
             "print(c.get('/docs').status_code, c.get('/openapi.json').status_code, "
             "c.get('/openapi.json').headers['content-type'])")
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=300,
-                         env={**__import__("os").environ, "QADT_STORAGE_MODE": "development",
-                              "QADT_DRIVE_ROOT": str(project)})
+                         env={**__import__("os").environ, "QADT_PROJECT_ROOT": str(project)})
     docs, schema, ctype = out.stdout.strip().split()[-3:]
     assert "json" not in ctype, out.stdout                   # schema not served (SPA fallback or 404 instead)
 
@@ -180,32 +179,49 @@ def test_error_messages_do_not_leak_storage_paths(client, project):
     assert "<project>" in redact(f"No saved model in {project}/models/quantum_ai")
 
 
-def test_failed_tunnel_stops_the_api_and_never_prints_a_bogus_link(project, tmp_path):
-    """cloudflared's error messages contain https://api.trycloudflare.com — that must not become the dashboard link,
-    and a failed tunnel must stop the API (no server left running)."""
+def test_run_backend_is_local_only_and_stops_cleanly(project, tmp_path):
+    """run_backend.py listens on 127.0.0.1, answers /api/health, exits on SIGTERM without leaving a server behind,
+    and no longer offers a public tunnel."""
     import os
+    import signal
     import socket
+    import time
+    import urllib.request
 
-    fake = tmp_path / "cloudflared"
-    fake.write_text('#!/bin/sh\necho \'ERR failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel"\'\nexit 1\n')
-    fake.chmod(0o755)
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    env = {**os.environ, "QADT_STORAGE_MODE": "development", "QADT_DRIVE_ROOT": str(project)}
-    out = subprocess.run([sys.executable, str(ROOT / "scripts" / "run_backend.py"), "--port", str(port), "--tunnel",
-                          "--cloudflared", str(fake), "--log-file", str(tmp_path / "be.log")],
-                         cwd=ROOT, env=env, capture_output=True, text=True, timeout=180)
-    assert out.returncode == 1, out.stdout[-2000:]
-    assert "Open the dashboard" not in out.stdout and "tunnel did not start" in out.stdout
+    env = {**os.environ, "QADT_PROJECT_ROOT": str(project)}
+    env.pop("QADT_STORAGE_MODE", None)
+    bad = subprocess.run([sys.executable, str(ROOT / "scripts" / "run_backend.py"), "--tunnel"], cwd=ROOT, env=env,
+                         capture_output=True, text=True, timeout=120)
+    assert bad.returncode == 2 and "unrecognized arguments: --tunnel" in bad.stderr
+    proc = subprocess.Popen([sys.executable, str(ROOT / "scripts" / "run_backend.py"), "--port", str(port),
+                             "--log-file", str(tmp_path / "be.log")], cwd=ROOT, env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        ok = False
+        for _ in range(120):
+            try:
+                ok = urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1).status == 200
+                break
+            except Exception:
+                time.sleep(0.5)
+        assert ok, "backend did not start"
+        out = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN"], capture_output=True, text=True).stdout
+        assert "127.0.0.1" in out and "*:" not in out, out          # bound to localhost only
+    finally:
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=60)
     with socket.socket() as s:
-        assert s.connect_ex(("127.0.0.1", port)) != 0, "API still listening after the tunnel failed"
+        assert s.connect_ex(("127.0.0.1", port)) != 0, "API still listening after SIGTERM"
 
 
 def _run_app(project, code: str, **env_extra) -> str:
     import os
 
-    env = {**os.environ, "QADT_STORAGE_MODE": "development", "QADT_DRIVE_ROOT": str(project), **env_extra}
+    env = {**os.environ, "QADT_PROJECT_ROOT": str(project), **env_extra}
+    env.pop("QADT_STORAGE_MODE", None)
     out = subprocess.run([sys.executable, "-c", "from fastapi.testclient import TestClient; from backend.main import app; "
                           "c = TestClient(app); " + code], cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
     assert out.returncode == 0, out.stderr[-1500:]
@@ -234,5 +250,19 @@ def test_health_hides_paths_when_token_is_set(project):
 
     r = json.loads(_run_app(project, "import json; print(json.dumps(c.get('/api/health').json()['storage']))",
                             QADT_API_TOKEN="t"))
-    assert set(r) == {"mode", "is_google_drive", "mounted", "instructions"}
+    assert set(r) == {"mode", "available", "persistent", "instructions"}
     assert str(project) not in json.dumps(r)
+
+
+def test_fresh_install_lists_datasets_without_failing(tmp_path):
+    """With nothing downloaded yet, /api/datasets must still answer (status not ready, no parts) so the dashboard can
+    offer the download buttons, and /api/health must report the storage as available."""
+    import json
+
+    code = ("import json; r = c.get('/api/datasets'); "
+            "print(json.dumps({'code': r.status_code, 'body': r.json(), 'health': c.get('/api/health').json()['storage']}))")
+    out = json.loads(_run_app(tmp_path / "fresh_project", code))
+    assert out["code"] == 200, out
+    assert {d["spec"]["name"] for d in out["body"]} == {"cmapss", "ims_bearings"}
+    assert all(d["status"]["ready"] is False and d["parts"] == [] for d in out["body"])
+    assert out["health"]["available"] is True
