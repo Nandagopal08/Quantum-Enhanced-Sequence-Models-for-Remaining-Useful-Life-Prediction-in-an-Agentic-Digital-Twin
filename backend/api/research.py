@@ -81,7 +81,7 @@ def _trim(name: str, s: dict) -> dict:
     keep = {
         "parameter_sensitivity": ("rows", "importance", "best"),
         "ablation_study": ("rows", "comparisons", "sweeps"),
-        "statistical_analysis": ("table", "friedman", "pairs", "registry"),
+        "statistical_analysis": ("table", "friedman", "pairs", "registry", "accuracy", "accuracy_horizon"),
         "missing_data_comparison": ("rows", "best", "complete_data_rul"),
         "latin_america_dataset_comparison": ("datasets", "statistics", "performance", "quantum_vs_classical"),
         "complexity_analysis": ("rows", "fits"),

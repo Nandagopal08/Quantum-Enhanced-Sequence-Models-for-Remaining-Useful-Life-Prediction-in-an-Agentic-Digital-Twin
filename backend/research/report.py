@@ -131,6 +131,9 @@ def _stat(s, d):
             f"{s['config']['seeds']}; blocks = the 100 independent test engines (per-engine squared error averaged over "
             "seeds, so seeds and overlapping windows are not treated as independent samples). Practical significance "
             "threshold: |ΔRMSE| ≥ 1 cycle (chosen, stated).\n\n" + m["table"] + "\n" + m["friedman"] +
+            ("\n**Classification accuracy** (same predictions; positive = the engine fails within "
+             f"{s.get('accuracy_horizon', 30)} cycles, predicted when RUL ≤ {s.get('accuracy_horizon', 30)}; mean ± SD over "
+             "seeds):\n\n" + m["accuracy"] if m.get("accuracy") else "") +
             f"\nPairwise comparisons (45 pairs, Holm-adjusted): `{_rel(d / 'tables/pairwise_tests.md')}`. Model "
             f"registry: `{_rel(d / 'tables/model_registry.csv')}`. Statistical significance (a p-value) is not practical "
             "significance (the size of the difference); both are reported for every pair.\n")

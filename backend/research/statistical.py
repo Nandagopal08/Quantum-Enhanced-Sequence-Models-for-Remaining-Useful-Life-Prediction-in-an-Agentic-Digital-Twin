@@ -32,6 +32,7 @@ from .sensitivity import spec
 
 NAME = "statistical_analysis"
 PRACTICAL_CYCLES = 1.0
+ACCURACY_HORIZON = 30          # classification view: an engine is "positive" when it fails within 30 cycles
 REGISTRY = {
     "q_lstm": ("quantum", "LSTM recurrence; each of 4 gates = Linear→4-qubit VQC (2 layers)→Linear"),
     "q_transformer": ("quantum", "1 encoder layer; Q/K/V and FFN = VQC blocks; classical softmax attention"),
@@ -157,9 +158,20 @@ def analyse(results: dict, config: dict, out: Path) -> dict:
              {"test": f"Friedman (blocks = {R.shape[0]} seeds)", "statistic": f"χ² = {fr_seed.statistic:.1f}",
               "df": k - 1, "p": f"{fr_seed.pvalue:.2g}"}]
     md_fr = save_table(out, "friedman", fdisp, [(k, k) for k in fdisp[0]])
+    # ---- classification view of the same predictions: "fails within 30 cycles" (project definition)
+    from ..quantum_models.seq_experiments import rul_accuracy_table
+    accuracy = rul_accuracy_table({m: {str(r["seed"]): r["test_predictions"] for r in results[m]} for m in models},
+                                  horizon=ACCURACY_HORIZON)
+    adisp = [{"model": label(a["model"]), "accuracy": fmt(a["accuracy"], a["accuracy_std"], 3),
+              "precision": fmt(a["precision"], a["precision_std"], 3), "recall": fmt(a["recall"], a["recall_std"], 3),
+              "F1": fmt(a["f1"], a["f1_std"], 3), "ROC-AUC": fmt(a["roc_auc"], a["roc_auc_std"], 3),
+              "false-alarm rate": fmt(a["false_alarm_rate"], a["false_alarm_rate_std"], 3),
+              "within ±20 cycles": fmt(a["within_20"], a["within_20_std"], 3)} for a in accuracy]
+    md_acc = save_table(out, "accuracy_table", adisp, [(k, k) for k in adisp[0]])
     figs = _plots(models, order, pairs, friedman, out)
     return {"name": NAME, "registry": registry, "table": table, "friedman": friedman, "pairs": pairs,
-            "figures": figs, "markdown": {"table": md_table, "pairs": md_pairs, "friedman": md_fr},
+            "accuracy": accuracy, "accuracy_horizon": ACCURACY_HORIZON,
+            "figures": figs, "markdown": {"table": md_table, "pairs": md_pairs, "friedman": md_fr, "accuracy": md_acc},
             "interpretation": _interpret(models, order, pairs, friedman)}
 
 

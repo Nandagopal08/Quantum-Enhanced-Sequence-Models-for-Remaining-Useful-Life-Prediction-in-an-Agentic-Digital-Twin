@@ -33,3 +33,19 @@ test("research page shows saved values, statuses and never invents results", asy
   fireEvent.click(screen.getByRole("button", { name: /Ten-model/ }));
   expect(screen.getByText(/Not run yet/)).toBeInTheDocument();
 });
+
+test("ten-model tab shows the saved classification accuracy table", async () => {
+  exps[2] = { name: "statistical_analysis", title: "Ten-model statistical comparison", script: "s", status: "complete", experiment_id: "x",
+    figures: [], interpretation: [], data: {
+      table: [{ model: "q_lstm", category: "quantum", rmse: [17.72, 0.33], rmse_ci95: [14, 21], mae: [12.1, 0.4], r2: [0.804, 0.007], params: 649 }],
+      friedman: { chi2: 93.9, p_value: 2.6e-16, average_rank: { q_lstm: 4.58 }, seed_blocks: { chi2: 38, p_value: 1.7e-5 } }, pairs: [],
+      accuracy: [{ model: "q_lstm", accuracy: 0.912, accuracy_std: 0.027, precision: 0.907, precision_std: 0.028, recall: 0.72, recall_std: 0.094,
+        f1: 0.801, f1_std: 0.068, roc_auc: 0.974, roc_auc_std: 0.003, false_alarm_rate: 0.024, false_alarm_rate_std: 0.006 }],
+      accuracy_horizon: 30 } };
+  render(<MemoryRouter initialEntries={["/research-experiments"]}><AppRoutes /></MemoryRouter>);
+  await screen.findByRole("heading", { level: 1, name: "Research Experiments" });
+  fireEvent.click(screen.getByRole("button", { name: /Ten-model/ }));
+  expect(screen.getByText(/Classification accuracy — engine fails within 30 cycles/)).toBeInTheDocument();
+  expect(screen.getByText("0.912 ± 0.027")).toBeInTheDocument();
+  expect(screen.getByText("0.801 ± 0.068")).toBeInTheDocument();
+});

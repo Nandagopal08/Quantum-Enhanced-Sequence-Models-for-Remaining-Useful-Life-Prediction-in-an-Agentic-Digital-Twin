@@ -81,6 +81,19 @@ function Statistical({ d }) {
       { key: "mae", label: "MAE", align: "right", render: (r) => ms(r.mae) }, { key: "r2", label: "R²", align: "right", render: (r) => ms(r.r2, 3) },
       { key: "rank", label: "Avg rank", align: "right", render: (r) => fmt.n(f.average_rank[r.model], 2) },
       { key: "params", label: "Params", align: "right", render: (r) => fmt.int(r.params) }]} /></Card>
+    {d.accuracy?.length ? (
+      <Card title={`Classification accuracy — engine fails within ${d.accuracy_horizon ?? 30} cycles (100 test engines, mean ± SD over seeds)`} className="mb-4">
+        <Table rows={d.accuracy} rowKey={(r) => r.model} columns={[
+          { key: "model", label: "Model", render: (r) => L(r.model) },
+          { key: "accuracy", label: "Accuracy", align: "right", render: (r) => ms([r.accuracy, r.accuracy_std], 3) },
+          { key: "precision", label: "Precision", align: "right", render: (r) => ms([r.precision, r.precision_std], 3) },
+          { key: "recall", label: "Recall", align: "right", render: (r) => ms([r.recall, r.recall_std], 3) },
+          { key: "f1", label: "F1", align: "right", render: (r) => ms([r.f1, r.f1_std], 3) },
+          { key: "auc", label: "ROC-AUC", align: "right", render: (r) => ms([r.roc_auc, r.roc_auc_std], 3) },
+          { key: "far", label: "False-alarm rate", align: "right", render: (r) => ms([r.false_alarm_rate, r.false_alarm_rate_std], 3) }]} />
+        <p className="mt-2 text-xs text-slate-500">Computed from the same saved per-engine predictions as the RMSE table: an engine is predicted
+          positive when its predicted RUL ≤ {d.accuracy_horizon ?? 30} cycles and is truly positive when its actual RUL ≤ {d.accuracy_horizon ?? 30}.</p>
+      </Card>) : null}
     <Notice>Friedman test (blocks = 100 engines): χ² = {fmt.n(f.chi2, 1)}, p = {p(f.p_value)}; seeds as blocks: χ² = {fmt.n(f.seed_blocks.chi2, 1)}, p = {p(f.seed_blocks.p_value)}.
       “Significant” below requires Holm p &lt; 0.05 and both confidence intervals excluding 0; practical relevance = |ΔRMSE| ≥ 1 cycle.</Notice>
     <Card title="Pairwise comparisons (45 pairs)" className="my-4"><Table maxHeight={420} rows={d.pairs} columns={[

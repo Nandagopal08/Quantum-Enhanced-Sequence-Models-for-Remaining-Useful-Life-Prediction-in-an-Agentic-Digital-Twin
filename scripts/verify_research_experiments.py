@@ -560,6 +560,10 @@ def audit_statistics() -> Audit:
         au.check(f"{m}: table mean ± SD recomputed", close(st["rmse"][0], tab[-1]["rmse"][0]) and close(st["rmse"][1], tab[-1]["rmse"][1])
                  and close(st["mae"][0], tab[-1]["mae"][0]) and close(st["r2"][0], tab[-1]["r2"][0]))
     au.add("**The 10 models** (verified from the saved runs):\n\n" + table(reg_rows))
+    if s.get("accuracy"):
+        acc_ok = all(close(next(a for a in s["accuracy"] if a["model"] == t["m"])[k], t[v][0])
+                     for t in tab for k, v in (("accuracy", "acc"), ("precision", "prec"), ("recall", "rec"), ("f1", "f1")))
+        au.check("saved accuracy table (dashboard, report, slides) recomputed with scikit-learn", acc_ok)
     order = sorted(tab, key=lambda t: t["rmse"][0])
     M = np.stack([SE[m].mean(0) for m in models], 1)
     ranks = sps.rankdata(M, axis=1).mean(0)
@@ -1093,7 +1097,7 @@ about hardware speed. No quantum speed-up is claimed from gate counts.
 
 
 QUOTED = {"sensitivity": ("importance", "best"), "ablation": ("main", "paired", "sweeps"),
-          "statistics": ("table", "friedman"), "missing_data": ("best", "mechanisms"),
+          "statistics": ("table", "friedman", "accuracy"), "missing_data": ("best", "mechanisms"),
           "latin_america": ("info", "stats", "performance", "quantum_vs_classical", "cross"),
           "complexity": ("main", "theory", "sweeps")}
 
