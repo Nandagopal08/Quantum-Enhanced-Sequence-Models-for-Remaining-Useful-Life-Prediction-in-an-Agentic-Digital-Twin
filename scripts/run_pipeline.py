@@ -149,6 +149,8 @@ def _research_stage() -> dict:
     cmd = [sys.executable, str(Path(__file__).resolve().parent / "run_research_experiments.py"), "--all"]
     if a.profile == "quick":
         cmd.append("--quick")
+    if a.project_root:                                   # keep the experiments in the same project root
+        cmd += ["--project-root", str(a.project_root)]
     rc = subprocess.call(cmd)
     if rc != 0:
         raise RuntimeError(f"research experiments failed (exit code {rc}); see logs/scripts/run_*.log")

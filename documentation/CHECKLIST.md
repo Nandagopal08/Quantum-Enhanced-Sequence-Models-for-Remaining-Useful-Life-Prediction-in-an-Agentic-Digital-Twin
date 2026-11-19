@@ -77,8 +77,8 @@
 - [x] Verified Latin-American sources (all Brazil, CC BY 4.0): Petrobras 3W, ONS hourly load, ONS hourly reservoirs
 - [x] Run: 10-model statistics (50 runs), ablation (38), missing-data comparison (45 conditions), Latin-American
       datasets (96 runs + naive references), complexity (62 measurements, sequential on an idle machine)
-- [ ] **Parameter sensitivity: paused at the user's request** (43 of 207 runs saved); resume with
-      `python scripts/run_parameter_sensitivity.py` (≈ 3–4 h), then `python scripts/run_research_experiments.py --report`
+- [x] Parameter sensitivity: all 207 unique training runs (270 factor × value × seed cells, 3 models, 3 seeds);
+      resumed from the cache without repeating a run; 0 failures (`results/parameter_sensitivity/LATEST`)
 - Consolidated report: `reports/ADDITIONAL_RESEARCH_EXPERIMENTS_REPORT.md` (generated from saved results only)
 
 ## Not yet done

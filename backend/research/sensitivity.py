@@ -157,8 +157,39 @@ def analyse(cells: list[dict], config: dict, out: Path) -> dict:
     md_best = save_table(out, "best_configuration", best_disp, [(k, k) for k in best_disp[0]] if best_disp else None)
     figs = _plots(rows, importance, models, factors, config, out)
     return {"name": NAME, "rows": rows, "importance": importance, "best": best, "figures": figs,
+            "interpretation": _interpret(rows, importance, best, models),
             "markdown": {"all": md_all, "importance": md_imp, "best": md_best},
             "n_runs": len(cells), "n_completed": sum(1 for c in cells if c["result"])}
+
+
+def _interpret(rows, importance, best, models, practical: float = 1.0) -> list[str]:
+    """Plain-language findings computed from the saved numbers (nothing typed by hand)."""
+    out = []
+    flab = lambda f: FACTOR_LABELS.get(f, f)                              # noqa: E731
+    for m in models:
+        imp = sorted([i for i in importance if i["model"] == m], key=lambda i: i["rank"])
+        if imp:
+            top = imp[:2]
+            out.append(f"{label(m)}: the most influential factors on validation RMSE were "
+                       + " and ".join(f"{flab(i['factor'])} (range {i['val_rmse_range']:.2f}; best {i['best_value_by_val']}, "
+                                      f"worst {i['worst_value_by_val']})" for i in top)
+                       + f"; the least influential was {flab(imp[-1]['factor'])} (range {imp[-1]['val_rmse_range']:.2f}).")
+    for b in best:
+        if b["baseline_test_rmse"] is None or b["test_rmse"] is None:
+            continue
+        d = b["test_rmse"] - b["baseline_test_rmse"]
+        verdict = ("a practically relevant improvement" if d <= -practical else
+                   "a test change below the 1-cycle practical threshold" if abs(d) < practical else
+                   "worse on test despite being best on validation")
+        out.append(f"{label(b['model'])}: the best single change selected on validation was {flab(b['factor'])} = "
+                   f"{b['value']} (val {b['val_rmse']:.2f} vs baseline {b['baseline_val_rmse']:.2f}); on test it gives "
+                   f"{b['test_rmse']:.2f} vs {b['baseline_test_rmse']:.2f} (Δ {d:+.2f}) — {verdict}.")
+    sgd = [r for r in rows if r["factor"] == "optimizer" and r["value"] == "sgd" and r["test_rmse"] is not None]
+    if sgd and all(i["worst_value_by_val"] == "sgd" for i in importance if i["factor"] == "optimizer"):
+        out.append("SGD (momentum 0.9) was the worst optimizer for every model at the baseline learning rate.")
+    out.append("One-factor-at-a-time results around the published configuration: they show local sensitivity, not "
+               "interactions or a global optimum, and with 3 seeds per cell small differences are within seed noise.")
+    return out
 
 
 COLORS = {"q_lstm": "#d98c00", "c_lstm": "#2a9d8f", "lstm": "#5c677d"}
