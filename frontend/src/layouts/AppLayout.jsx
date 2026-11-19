@@ -2,7 +2,7 @@ import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import {
   Activity, Atom, BarChart3, Bot, BrainCircuit, Cpu, Database, FlaskConical, GitCompare, HardDrive, LayoutDashboard,
-  Lightbulb, Menu, Network, Settings, Waves, X,
+  Lightbulb, Menu, Microscope, Network, Settings, Waves, X,
 } from "lucide-react";
 import { api } from "../services/api";
 import { useApi } from "../hooks/useApi";
@@ -22,6 +22,7 @@ export const NAV = [
   { to: "/optimization", label: "Maintenance Optimization", icon: Network },
   { to: "/explainability", label: "Explainable AI", icon: Lightbulb },
   { to: "/research", label: "Research Evaluation", icon: FlaskConical },
+  { to: "/research-experiments", label: "Research Experiments", icon: Microscope },
   { to: "/storage", label: "Storage Management", icon: HardDrive },
   { to: "/settings", label: "System Settings", icon: Settings },
 ];

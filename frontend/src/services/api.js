@@ -102,6 +102,8 @@ export const api = {
   explainAsset: (id, model) => get(`/explain/asset/${id}`, { model }),
   explainModel: (body) => post("/explain/model", body),
   explainReports: () => get("/explain/reports"),
+  researchExperiments: () => get("/research/experiments"),
+  researchFigureUrl: (experiment, name) => withToken(`${API_BASE}/research/figures/${experiment}/${encodeURIComponent(name)}`),
   fileUrl: (area, name) => withToken(`${API_BASE}/files/${area}/${encodeURIComponent(name)}`),
 
   comparisons: () => get("/experiments/comparisons"),

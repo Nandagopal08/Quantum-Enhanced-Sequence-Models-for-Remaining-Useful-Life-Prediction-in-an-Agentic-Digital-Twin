@@ -16,6 +16,7 @@ import CounterfactualAnalysis from "./pages/CounterfactualAnalysis";
 import MaintenanceOptimization from "./pages/MaintenanceOptimization";
 import ExplainableAI from "./pages/ExplainableAI";
 import ResearchEvaluation from "./pages/ResearchEvaluation";
+import ResearchExperiments from "./pages/ResearchExperiments";
 import StorageManagement from "./pages/StorageManagement";
 import SystemSettings from "./pages/SystemSettings";
 
@@ -23,7 +24,7 @@ export const ROUTES = [
   ["/", Dashboard], ["/datasets", DatasetManagement], ["/analysis", DatasetAnalysis], ["/training", ModelTraining],
   ["/predictive", PredictiveMaintenance], ["/quantum", QuantumLab], ["/qseq", QuantumSequenceLab], ["/twin", DigitalTwin],
   ["/agents", AgentControlCenter], ["/counterfactual", CounterfactualAnalysis],
-  ["/optimization", MaintenanceOptimization], ["/explainability", ExplainableAI], ["/research", ResearchEvaluation],
+  ["/optimization", MaintenanceOptimization], ["/explainability", ExplainableAI], ["/research", ResearchEvaluation], ["/research-experiments", ResearchExperiments],
   ["/storage", StorageManagement], ["/settings", SystemSettings],
 ];
 

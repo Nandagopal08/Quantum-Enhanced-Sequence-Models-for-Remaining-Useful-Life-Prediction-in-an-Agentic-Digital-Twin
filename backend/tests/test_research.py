@@ -183,3 +183,21 @@ def test_ollama_model_name_resolution():
     assert name is None and "ollama pull llama3.2:1b" in why and "llama3.2:3b" in why
     two = inst + [{"name": "llama3.1:8b-instruct-q8_0", "digest": "dd", "details": {"parameter_size": "8.0B"}}]
     assert resolve_ollama_model("llama3.1:8b", two)[0] is None                              # ambiguous → explicit error
+
+
+def test_research_api_reports_status_and_confines_figures(project):
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+
+    c = TestClient(app)
+    r = c.get("/api/research/experiments")
+    assert r.status_code == 200
+    exps = r.json()["experiments"]
+    assert [e["name"] for e in exps][0] == "parameter_sensitivity" and len(exps) == 6
+    assert all(e["data"] is None and e["status"] in ("not run", "running") for e in exps)    # nothing invented
+    lat = next(e for e in exps if e["name"] == "latin_america_dataset_comparison")
+    assert any("Brazilian" in x for x in lat["limitations"])
+    for bad in ("/api/research/figures/ablation_study/..%2F..%2Fsummary.json", "/api/research/figures/nope/x.png",
+                "/api/research/figures/ablation_study/x.txt"):
+        assert c.get(bad).status_code == 404

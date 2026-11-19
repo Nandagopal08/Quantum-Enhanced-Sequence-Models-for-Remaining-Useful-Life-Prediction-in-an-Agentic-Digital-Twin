@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
-from .api import agents, assets, datasets, optimization, qseq, system, training
+from .api import agents, assets, datasets, optimization, qseq, research, system, training
 from .api.common import install_error_handlers
 from .storage import StorageUnavailableError
 from .storage.local import ensure_project_structure
@@ -113,7 +113,7 @@ async def access_log(request: Request, call_next):
     return response
 
 
-for r in (system, datasets, training, assets, optimization, agents, qseq):
+for r in (system, datasets, training, assets, optimization, agents, qseq, research):
     app.include_router(r.router)
 
 # Serve the built React app (frontend/dist) from the same port when it exists.
