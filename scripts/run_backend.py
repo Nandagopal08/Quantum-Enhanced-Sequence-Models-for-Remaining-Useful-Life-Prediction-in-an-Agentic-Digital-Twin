@@ -48,8 +48,16 @@ def _sigterm(*_):
     raise KeyboardInterrupt      # run the cleanup in main()'s finally block, so no child process is orphaned
 
 
+def _port_in_use(host: str, port: int) -> bool:
+    import socket
+    with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(1)
+        return s.connect_ex((host if host not in ("localhost",) else "127.0.0.1", port)) == 0
+
+
 def main() -> int:
     signal.signal(signal.SIGTERM, _sigterm)
+    signal.signal(signal.SIGHUP, _sigterm)       # terminal window closed → still stop the server (no orphan)
     configure(a, "run_backend")
     env = dict(os.environ, PYTHONPATH=str(ROOT))
     token = a.token or os.environ.get("QADT_API_TOKEN")
@@ -66,9 +74,15 @@ def main() -> int:
     cmd = [sys.executable, "-m", "uvicorn", "backend.main:app", "--host", a.host, "--port", str(a.port)]
     if a.reload:
         cmd.append("--reload")
+    if _port_in_use(a.host, a.port):
+        # otherwise the health check below would be answered by the OLD server and report success
+        log.error("port %d is already in use — probably an earlier backend that is still running (it serves the code it "
+                  "was started with). Stop it (`lsof -nP -iTCP:%d -sTCP:LISTEN` shows its PID; `kill <PID>`), or use "
+                  "`--port %d`.", a.port, a.port, a.port + 1)
+        return 1
     api = subprocess.Popen(cmd, cwd=ROOT, env=env)
     try:
-        if not wait_for(f"http://127.0.0.1:{a.port}/api/health"):
+        if not wait_for(f"http://127.0.0.1:{a.port}/api/health") or api.poll() is not None:
             log.error("API did not start; see the output above (is port %d already in use?)", a.port)
             return 1
         local = f"http://localhost:{a.port}/" + (f"?token={token}" if token else "")
