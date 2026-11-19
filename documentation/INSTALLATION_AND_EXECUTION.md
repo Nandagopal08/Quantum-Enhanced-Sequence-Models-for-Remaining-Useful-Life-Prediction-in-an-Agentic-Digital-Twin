@@ -119,6 +119,9 @@ runs only with `run_pipeline.py --research`). Each has a configuration in `exper
 .venv/bin/python scripts/run_research_experiments.py --all --quick   # code-path check, minutes (results/_quick/)
 caffeinate -i .venv/bin/python scripts/run_research_experiments.py --all   # full run, several hours, resumable
 .venv/bin/python scripts/run_research_experiments.py --report        # rebuild reports/ADDITIONAL_RESEARCH_EXPERIMENTS_REPORT.md
+.venv/bin/python scripts/verify_research_experiments.py --all       # audit all six from saved artefacts → reports/verification/
+.venv/bin/python scripts/verify_research_experiments.py --all --reproduce        # + retrain a few cheap runs (≈ 10 s)
+.venv/bin/python scripts/verify_research_experiments.py --downstream-accuracy    # accuracy/F1 under imputation (evaluation only, ≈ 2 min)
 ```
 
 Training runs execute in parallel single-thread worker processes (default: CPUs − 2, at most 8; `--workers`). Each

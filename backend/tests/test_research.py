@@ -158,7 +158,7 @@ def test_research_scripts_parse_help():
     root = Path(__file__).resolve().parents[2]
     for script in ("run_parameter_sensitivity.py", "run_ablation_study.py", "run_statistical_analysis.py",
                    "run_missing_data_comparison.py", "run_latin_america_comparison.py", "run_complexity_analysis.py",
-                   "run_research_experiments.py"):
+                   "run_research_experiments.py", "verify_research_experiments.py"):
         r = subprocess.run([sys.executable, str(root / "scripts" / script), "--help"], capture_output=True, text=True,
                            timeout=120)
         assert r.returncode == 0 and "usage" in r.stdout.lower(), (script, r.stderr[-500:])
