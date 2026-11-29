@@ -1,0 +1,428 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+% Based on the IEEE conference template (IEEE-conference-template-062824, version of 6/27/2024).
+% Every number in this paper is taken from the saved experiment results listed in Section VIII
+% (results/<experiment>/<id>/summary.json and reports/ADDITIONAL_RESEARCH_EXPERIMENTS_REPORT.md).
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{url}
+\renewcommand{\ttdefault}{cmtt}  % Courier (pcr) is not installed in this TeX distribution
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\newcommand{\pmsd}[2]{#1\,{\scriptsize$\pm$\,#2}}
+
+\begin{document}
+
+\title{Quantum-Enhanced Sequence Models for Remaining-Useful-Life Prediction in an Agentic Digital Twin:
+A Controlled Comparison with Classical Twins}
+
+% TODO(author): confirm names, affiliations and contact details before submission.
+\author{\IEEEauthorblockN{Nandagopal [full name to be confirmed]}
+\IEEEauthorblockA{\textit{[Department --- to be confirmed]} \\
+\textit{[Institution --- to be confirmed]}\\
+{}[City, Country --- to be confirmed] \\
+{}[email address or ORCID --- to be confirmed]}
+}
+
+\maketitle
+
+\begin{abstract}
+Hybrid quantum--classical neural networks are increasingly proposed for predictive maintenance, but their
+evaluations rarely isolate the contribution of the quantum circuit. We embed three hybrid sequence models---a
+Quantum LSTM, a Quantum Transformer and a Quantum CNN-LSTM, each built from 4-qubit variational circuits---in an
+agentic digital twin for turbofan-engine prognostics, and compare each with a \emph{classical twin} in which every
+circuit is replaced by a classical layer of the same width. On NASA C-MAPSS FD001 we run six controlled
+experiments: a ten-model statistical comparison (5 seeds, 100 test engines as blocks), an ablation study, a
+270-run parameter sensitivity analysis, a missing-data imputation benchmark (MCAR, MAR and sensor outages at
+10--50\,\%), a transfer study on three openly licensed Brazilian industrial time series, and a measured
+computational-complexity analysis. The models differ overall (Friedman $\chi^2 = 93.9$, $p = 2.6\times10^{-16}$),
+but no quantum model differs significantly from its classical twin under a Holm-corrected paired test that also
+requires engine- and seed-level confidence intervals to exclude zero. The best Quantum LSTM reaches a test RMSE of
+$17.72 \pm 0.33$ cycles, against $16.52 \pm 0.97$ for a classical GRU, while its simulated circuits make inference
+104 times slower than its classical twin. Replacing trained circuit outputs by their batch mean raises the RMSE to
+41.93, so the circuits are used, but not better than a classical layer of equal width. All circuits are simulated;
+we claim no quantum advantage.
+\end{abstract}
+
+\begin{IEEEkeywords}
+quantum machine learning, variational quantum circuits, remaining useful life, predictive maintenance,
+digital twin, LSTM, statistical comparison, missing data
+\end{IEEEkeywords}
+
+%=====================================================================
+\section{Introduction}
+Predicting the remaining useful life (RUL) of a machine lets maintenance be scheduled before failure rather than
+after it. Recurrent and attention-based deep networks are now standard for this task on the NASA C-MAPSS
+turbofan benchmark~\cite{saxena2008,zheng2017,li2018}. In parallel, variational quantum circuits
+(VQCs)~\cite{cerezo2021,schuld2020} have been inserted into recurrent~\cite{chen2022qlstm} and
+attention~\cite{disipio2022} architectures, and hybrid models are increasingly proposed for industrial forecasting.
+On current noisy intermediate-scale quantum (NISQ) devices~\cite{preskill2018} such models are trained in
+simulation, and reported gains are often measured against classical baselines that differ from the hybrid model in
+size, architecture or training protocol. A difference in error then cannot be attributed to the circuit.
+
+This paper asks a narrower question: \emph{inside a working predictive-maintenance system, does a variational
+circuit improve a sequence model compared with a classical layer of the same width, trained in exactly the same
+way?} We answer it with a controlled design. Our contributions are:
+\begin{itemize}
+\item Three hybrid sequence models (Quantum LSTM, Quantum Transformer, Quantum CNN-LSTM) integrated in an agentic
+digital twin, each paired with a \emph{classical twin} whose parameter count is within 3\,\% of the hybrid model.
+\item A statistical protocol that treats the 100 independent test engines as blocks and requires a Holm-corrected
+Wilcoxon test \emph{and} both engine-bootstrap and seed-level intervals to agree before a difference is called
+significant; practical relevance ($|\Delta\mathrm{RMSE}| \ge 1$ cycle) is reported separately.
+\item Six experiments---ten-model comparison, ablation, sensitivity, missing data, cross-domain transfer to
+Brazilian industrial data, and computational complexity---whose results, including negative ones, are reported as
+measured.
+\end{itemize}
+
+%=====================================================================
+\section{Related Work}
+\textbf{Deep learning for RUL.} C-MAPSS~\cite{saxena2008} simulates run-to-failure trajectories of turbofan engines
+with 21 sensors. LSTM networks~\cite{hochreiter1997,zheng2017}, gated recurrent units~\cite{cho2014},
+convolutional networks~\cite{li2018} and Transformers~\cite{vaswani2017} are common RUL estimators. A piecewise-linear
+target capped at 125--130 cycles is widely used~\cite{heimes2008,li2018}.
+
+\textbf{Hybrid quantum sequence models.} Chen \emph{et al.}~\cite{chen2022qlstm} replaced the four gate transforms of
+an LSTM cell with VQCs (QLSTM). Di Sipio \emph{et al.}~\cite{disipio2022} proposed quantum-enhanced self-attention.
+These models are typically built from angle embedding and strongly entangling layers~\cite{schuld2020} and trained
+with automatic differentiation in PennyLane~\cite{bergholm2018}. Barren plateaus and simulation cost limit the
+circuit size that can be trained~\cite{cerezo2021}.
+
+\textbf{Comparing models.} With several models and one data set, Dem\v{s}ar~\cite{demsar2006} recommends the
+Friedman test~\cite{friedman1937} (with the Iman--Davenport correction~\cite{iman1980}) followed by corrected
+pairwise tests. We use the Wilcoxon signed-rank test~\cite{wilcoxon1945} with Holm's step-down
+correction~\cite{holm1979}.
+
+\textbf{Missing data.} Rubin~\cite{rubin1976} distinguishes data missing completely at random (MCAR), at random
+(MAR) and not at random. Multivariate imputation by chained equations (MICE)~\cite{vanbuuren2011} is a strong
+general-purpose baseline.
+
+%=====================================================================
+\section{System and Models}
+\subsection{Agentic digital twin}
+The models are part of a predictive-maintenance system with a FastAPI backend, a React dashboard and LangGraph
+agents. The agents obtain every number through tools (RUL forecast, imputation, risk and cost); an optional language
+model writes only the narrative, and any narrative citing a number not present in the tool outputs is rejected and
+replaced by a deterministic report. A missing-data agent profiles a window, selects an imputer from measured
+benchmark results, checks the imputation on artificially hidden observed values and then forecasts RUL. This paper
+evaluates the sequence models that the twin uses; the agents are not part of the measured comparisons.
+
+\subsection{Variational circuit block}
+Every quantum layer is the same block. An input $x\in\mathbb{R}^{n_\mathrm{in}}$ is projected to $q$ angles,
+$a=\tfrac{\pi}{2}\tanh(W_\mathrm{in}x+b_\mathrm{in})$, encoded by $R_Y$ rotations and processed by $L$ strongly
+entangling layers $U(\theta)$~\cite{schuld2020}:
+\begin{equation}
+z_j = \langle 0|\,\Big(\textstyle\bigotimes_{i} R_Y(a_i)\Big)^{\dagger} U(\theta)^{\dagger} Z_j\, U(\theta)
+\Big(\textstyle\bigotimes_{i} R_Y(a_i)\Big)|0\rangle ,
+\end{equation}
+$j=1,\dots,q$, followed by a linear map $W_\mathrm{out}z$. With $q=4$ and $L=2$ the circuit has
+$3qL = 24$ trainable rotation angles, depth 9 and $q(1+2L)=20$ gates. Circuits are simulated exactly
+(PennyLane \texttt{default.qubit}, float64) and trained end to end with PyTorch~\cite{paszke2019}.
+
+\subsection{Hybrid models and classical twins}
+\textbf{Quantum LSTM} (after~\cite{chen2022qlstm}): each of the forget, input, candidate and output transforms over
+$[x_t, h_{t-1}]$ is a VQC block; the LSTM cell algebra is unchanged. With hidden size 8 the model has 649 parameters,
+96 of them in circuits, and evaluates 96 circuits per window of 24 steps.
+\textbf{Quantum Transformer} (after~\cite{disipio2022}): the query, key and value projections and the feed-forward
+sub-layer are VQC blocks; attention weights remain classical.
+\textbf{Quantum CNN-LSTM}: one VQC is applied to every causal patch of 4 steps $\times$ all sensors (a 1-D
+quanvolution), followed by a Quantum LSTM.
+
+\textbf{Classical twins.} In each twin every VQC is replaced by $\tanh(W x + b)$ with $W\in\mathbb{R}^{q\times q}$,
+keeping all other layers, the optimiser, data and seeds identical. A quantum-vs-twin comparison therefore isolates
+the circuit. We also report a standard \texttt{torch.nn.LSTM}, a GRU, ridge regression and a random forest~\cite{pedregosa2011}.
+Each trained circuit was rebuilt gate by gate in Qiskit and re-evaluated; the largest output difference from
+PennyLane was below $10^{-14}$ (simulator-to-simulator equivalence; no quantum hardware was used).
+
+%=====================================================================
+\section{Experimental Setup}
+\subsection{Data and training}
+We use C-MAPSS FD001~\cite{saxena2008} (one operating condition, one fault mode). Validation engines are split from
+the training engines by unit, and all scalers are fitted on training units only. Inputs are 24-cycle windows of the
+15 informative standardised sensors; 1,200 training and 400 validation windows are drawn once with a fixed seed, so
+all models see identical data (paired design). The test set is the official last window of each of the 100 test
+engines, scored against \texttt{RUL\_FD001.txt} with the target capped at 125 cycles. All models are trained with
+Adam (learning rate 0.01, batch 32, 10 epochs, MSE on RUL/125) and the best-validation checkpoint is kept. The model
+seed changes weight initialisation and batch order.
+
+\subsection{Statistical protocol}
+For two models $A,B$ the per-engine squared errors are averaged over seeds. We report
+$\Delta = \mathrm{RMSE}_A-\mathrm{RMSE}_B$, a 95\,\% percentile bootstrap interval resampling \emph{engines}, a
+seed-level paired $t$ interval, and a Wilcoxon signed-rank test~\cite{wilcoxon1945} on per-engine MSE differences
+with Holm correction~\cite{holm1979} within each family. A difference is \emph{significant} only if the Holm-adjusted
+$p<0.05$ and both intervals exclude 0; this rule is deliberately conservative. Multi-model comparisons use the
+Friedman test with engines as blocks~\cite{demsar2006,friedman1937,iman1980}.
+
+\subsection{Classification view}
+The same predictions are also scored as an alert: an engine is positive when its true RUL is $\le 30$ cycles
+(25 of 100 engines) and predicted positive when the predicted RUL is $\le 30$. We report accuracy, precision,
+recall, F1, ROC-AUC (score $=-\widehat{\mathrm{RUL}}$) and the false-alarm rate.
+
+%=====================================================================
+\section{Results}
+\subsection{Ten-model comparison}
+Table~\ref{tab:ten} and Fig.~\ref{fig:ci} summarise ten models trained with seeds 42--46. The models do not perform
+alike (Friedman over 100 engines: $\chi^2=93.9$, $df=9$, $p=2.6\times10^{-16}$; Iman--Davenport $F=11.54$,
+$df=(9,891)$, $p=3\times10^{-17}$). The lowest error is obtained by the classical GRU (16.52 cycles) and ridge
+regression (16.54); the Quantum LSTM is third (17.72).
+
+No quantum model differs significantly from its twin: $\Delta=-0.93$ (LSTM), $+1.27$ (Transformer) and $+0.69$
+(CNN-LSTM) cycles. Of the 21 quantum-vs-classical pairs, the quantum model is significantly better in one
+(Quantum LSTM vs CNN-LSTM twin, $\Delta=-4.58$) and the classical model in six, five of them involving the Quantum
+CNN-LSTM. In the classification view all models reach accuracies between 0.888 and 0.924; differences are within
+about one seed standard deviation.
+
+\begin{table*}[t]
+\caption{Ten models on C-MAPSS FD001 (100 test engines; mean $\pm$ SD over 5 seeds). Rank = average Friedman rank over engines. Accuracy and F1: engine fails within 30 cycles.}
+\label{tab:ten}
+\centering
+\footnotesize
+\begin{tabular}{llcccccrr}
+\toprule
+Model & Category & Test RMSE & MAE & $R^2$ & Rank & Accuracy & F1 & Params \\
+\midrule
+GRU & classical deep & \pmsd{16.52}{0.97} & \pmsd{11.60}{0.63} & \pmsd{0.830}{0.021} & 4.26 & \pmsd{0.924}{0.017} & \pmsd{0.828}{0.043} & 609 \\
+Ridge regression & classical ML & \pmsd{16.54}{0.00} & \pmsd{13.26}{0.00} & \pmsd{0.830}{0.000} & 5.60 & \pmsd{0.890}{0.000} & \pmsd{0.718}{0.000} & 361 \\
+\textbf{Quantum LSTM} & quantum & \pmsd{17.72}{0.33} & \pmsd{12.14}{0.42} & \pmsd{0.804}{0.007} & 4.58 & \pmsd{0.912}{0.027} & \pmsd{0.801}{0.068} & 649 \\
+Transformer twin & classical twin & \pmsd{17.96}{1.94} & \pmsd{13.50}{1.06} & \pmsd{0.797}{0.046} & 5.88 & \pmsd{0.910}{0.023} & \pmsd{0.792}{0.064} & 745 \\
+LSTM & classical deep & \pmsd{18.04}{0.75} & \pmsd{12.35}{0.42} & \pmsd{0.797}{0.017} & 4.86 & \pmsd{0.920}{0.007} & \pmsd{0.818}{0.019} & 809 \\
+LSTM twin & classical twin & \pmsd{18.65}{0.49} & \pmsd{12.51}{0.46} & \pmsd{0.783}{0.011} & 4.64 & \pmsd{0.910}{0.012} & \pmsd{0.793}{0.034} & 633 \\
+Random forest & classical ML & \pmsd{18.97}{0.16} & \pmsd{13.94}{0.18} & \pmsd{0.776}{0.004} & 5.14 & \pmsd{0.888}{0.004} & \pmsd{0.725}{0.014} & 202{,}342 \\
+\textbf{Quantum Transformer} & quantum & \pmsd{19.23}{0.86} & \pmsd{14.22}{0.61} & \pmsd{0.769}{0.021} & 6.23 & \pmsd{0.908}{0.008} & \pmsd{0.786}{0.027} & 761 \\
+CNN-LSTM twin & classical twin & \pmsd{22.30}{0.55} & \pmsd{15.94}{0.78} & \pmsd{0.690}{0.015} & 6.51 & \pmsd{0.892}{0.022} & \pmsd{0.753}{0.059} & 741 \\
+\textbf{Quantum CNN-LSTM} & quantum & \pmsd{22.99}{1.63} & \pmsd{16.68}{0.91} & \pmsd{0.670}{0.048} & 7.30 & \pmsd{0.888}{0.015} & \pmsd{0.752}{0.030} & 761 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/rmse_confidence_intervals.png}
+\caption{Test RMSE of the ten models with 95\,\% engine-bootstrap intervals. The intervals of every quantum model
+overlap those of its classical twin.}
+\label{fig:ci}
+\end{figure}
+
+\subsection{Ablation study}
+Table~\ref{tab:abl} isolates the circuit in the Quantum LSTM (5 seeds). Variant A is a standard LSTM (hidden 8),
+A$'$ a parameter-matched LSTM (hidden 7, 680 parameters), B the Quantum LSTM, C its classical twin and B$_0$ the
+trained model B with every circuit output replaced by its batch mean at inference. None of the four planned paired
+comparisons is significant (Holm-adjusted $p=1.0$). For B vs C both RMSE intervals exclude zero
+($[-1.97,-0.06]$ over engines, $[-1.22,-0.64]$ over seeds), but B has the lower error on only 49 of 100 engines:
+the gap comes from a few engines with large errors, not from the typical engine. Blanking the circuits raises the
+RMSE from 17.72 to 41.93, so the trained model depends on its circuits; this shows that the circuits are used,
+not that they outperform a classical layer of the same width.
+
+\begin{table}[t]
+\caption{Ablation of the Quantum LSTM (5 seeds) and paired tests over 100 engines}
+\label{tab:abl}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccc}
+\toprule
+Variant & Test RMSE & $R^2$ & Params (circ.) \\
+\midrule
+A\phantom{$'$} LSTM (hidden 8) & \pmsd{18.04}{0.75} & \pmsd{0.797}{0.017} & 809 (0) \\
+A$'$ LSTM (hidden 7) & \pmsd{17.78}{0.55} & \pmsd{0.803}{0.012} & 680 (0) \\
+B\phantom{$'$} Quantum LSTM & \pmsd{17.72}{0.33} & \pmsd{0.804}{0.007} & 649 (96) \\
+C\phantom{$'$} B, circuits $\rightarrow$ classical & \pmsd{18.65}{0.49} & \pmsd{0.783}{0.011} & 633 (0) \\
+B$_0$ B, circuits blanked & \pmsd{41.93}{0.87} & --- & 649 (96) \\
+\midrule
+Pair & $\Delta$RMSE & 95\,\% CI engines & Holm $p$ \\
+\midrule
+B vs A & $-0.32$ & $[-1.28, 0.58]$ & 1.0 \\
+B vs A$'$ & $-0.06$ & $[-0.83, 0.64]$ & 1.0 \\
+B vs C & $-0.93$ & $[-1.97, -0.06]$ & 1.0 \\
+C vs A & $+0.61$ & $[-0.51, 1.66]$ & 1.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Varying the circuit (Fig.~\ref{fig:depth}, 3 seeds) changes the test RMSE little: 17.46, 17.50, 17.29 and 17.28 for
+1--4 variational layers, and 18.21, 17.50, 17.35 and 17.54 for 2, 4, 6 and 8 qubits. Only 2 qubits is clearly
+worse, while training time rises from 254\,s (2 qubits) to 1,824\,s (8 qubits).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/depth_qubits.png}
+\caption{Quantum LSTM test and validation RMSE against the number of variational layers (left) and qubits (right);
+mean $\pm$ SD over 3 seeds.}
+\label{fig:depth}
+\end{figure}
+
+\subsection{Parameter sensitivity}
+Around the configuration above we varied one factor at a time (learning rate, optimiser, batch size, hidden size,
+LSTM layers, window length, epochs and, for the hybrid model, qubits and variational layers) for the Quantum LSTM,
+its twin and a standard LSTM, with 3 seeds (270 runs). Factor importance is the spread of the seed-mean
+\emph{validation} RMSE over a factor's values. For the Quantum LSTM the learning rate (range 2.29 cycles) and window
+length (1.85) matter most, while qubits (0.40), circuit depth (0.29) and epochs (0.04) matter least. SGD with momentum
+was the worst optimiser for every model. The best single change selected on validation altered the test RMSE by
+$+0.03$ (Quantum LSTM, 8 qubits), $-0.25$ (twin, RMSprop) and $-0.11$ (LSTM, hidden 16) cycles---all below the
+1-cycle practical threshold, so the comparison above is not an artefact of an unfavourable configuration for any
+model.
+
+\subsection{Missing data}
+We removed 10--50\,\% of the sensor values in 400 windows from held-out engines under MCAR, MAR (missingness driven by
+an always-observed sensor) and contiguous sensor outages, and compared six classical imputers with the six sequence
+architectures trained as residual imputers (3 seeds, identical masks for every method; errors on removed values only,
+in standardised units). MICE~\cite{vanbuuren2011} has the lowest error in all 15 conditions
+(Table~\ref{tab:miss}, Fig.~\ref{fig:miss}); the best learned imputer differs significantly from MICE in 12 of 15
+conditions, none in its favour. Quantum and twin imputers are close (e.g., Quantum Transformer 0.623 vs
+Transformer twin 0.621 under MCAR). Feeding the imputed windows to the Quantum LSTM raises its RUL error
+moderately---from 17.50 with complete data to 17.86 at 30\,\% MCAR with MICE.
+
+\begin{table}[t]
+\caption{Imputation RMSE (standardised units) averaged over 10--50\,\% missing; 3 seeds}
+\label{tab:miss}
+\centering
+\footnotesize
+\begin{tabular}{lccc}
+\toprule
+Method & MCAR & MAR & Outage \\
+\midrule
+Mean (= zero) & 0.867 & 0.792 & 0.867 \\
+Linear interpolation & 0.706 & 0.662 & 0.720 \\
+\textbf{MICE} & \textbf{0.585} & \textbf{0.549} & \textbf{0.587} \\
+Quantum LSTM & 0.638 & 0.607 & 0.639 \\
+LSTM twin & 0.628 & 0.597 & 0.629 \\
+Quantum Transformer & 0.623 & 0.594 & 0.625 \\
+Transformer twin & 0.621 & 0.593 & 0.624 \\
+Quantum CNN-LSTM & 0.688 & 0.649 & 0.698 \\
+CNN-LSTM twin & 0.666 & 0.633 & 0.673 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/rate_vs_imputation_rmse.png}
+\caption{Imputation RMSE against the missing rate for the three mechanisms (mean $\pm$ SD over 3 seeds). The learned
+imputers were trained on MCAR and outage masks only, so MAR is outside their training distribution.}
+\label{fig:miss}
+\end{figure*}
+
+\subsection{Transfer to Brazilian industrial time series}
+To test the models beyond C-MAPSS we used the three openly licensed (CC BY 4.0) Latin-American sequential data sets
+whose source and licence we could verify: hourly electricity load of four subsystems from the Brazilian grid
+operator ONS~\cite{onsload}, hourly levels of three reservoirs (ONS)~\cite{onshydro}, and the Petrobras 3W
+oil-well event data~\cite{vargas2019,petrobras3w}. None has RUL labels, so the tasks are next-hour load
+forecasting, 6-hour reservoir-level forecasting and normal-vs-event classification; no RUL labels were created.
+Across 24 (data set, domain, seed) comparisons the Quantum LSTM beats its twin in 15, the standard LSTM in 7 and
+ridge regression in 12. Ridge regression is the best model for load in all four subsystems (e.g., RMSE 753 vs 1,378
+MWmed for the Quantum LSTM in the SE subsystem); for reservoirs no trained model clearly beats a no-change forecast;
+on 3W the Quantum LSTM (F1 $0.887\pm0.002$) matches the standard LSTM ($0.888\pm0.000$) and beats an always-event
+baseline (0.779). Because test windows of one series are autocorrelated, we report per-seed counts without
+window-level $p$-values.
+
+\subsection{Computational complexity}
+Each model was timed alone in a fresh single-thread process (batch 32, Apple M4 CPU). Simulating the circuits
+dominates the cost of the hybrid models (Table~\ref{tab:cx}): circuits account for 97--98\,\% of inference time, and
+the Quantum LSTM is 104 times slower at inference and 73 times slower per training step than its twin with almost
+the same number of parameters (649 vs 633). Inference time grows with the number of qubits as expected from the
+$2^q$ state vector (Fig.~\ref{fig:cx}); at 12 qubits one batch takes 3.46\,s and training needs 5.4\,GB of
+additional memory. These are costs of classical \emph{simulation}; on hardware the circuit itself has depth 9 and 20
+gates, but would require repeated shots per circuit evaluation.
+
+\begin{table}[t]
+\caption{Measured cost per batch of 32 windows (single CPU thread)}
+\label{tab:cx}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrr}
+\toprule
+Model & Params & Infer.\ ms & Train step ms & Circuit share \\
+\midrule
+Ridge regression & --- & 0.04 & --- & 0\,\% \\
+GRU & 609 & 0.30 & 1.4 & 0\,\% \\
+LSTM & 809 & 0.32 & 1.5 & 0\,\% \\
+LSTM twin & 633 & 1.78 & 5.2 & 0\,\% \\
+Quantum Transformer & 761 & 12.40 & 30.7 & 97\,\% \\
+Quantum CNN-LSTM & 761 & 92.99 & 195.8 & 98\,\% \\
+Quantum LSTM & 649 & 184.36 & 380.1 & 98\,\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.9\columnwidth]{figures/qubits_theory_vs_measured.png}
+\caption{Quantum LSTM inference time against the number of qubits: measured, and the theoretical
+$G\cdot 2^q$ scaling fitted at the middle point. Small circuits are dominated by fixed overheads.}
+\label{fig:cx}
+\end{figure}
+
+%=====================================================================
+\section{Discussion and Limitations}
+Across six experiments the evidence is consistent: replacing a classical layer by a 4-qubit variational circuit of
+the same width neither significantly improves nor significantly degrades RUL prediction on FD001, while it makes
+simulated training and inference one to two orders of magnitude slower. The circuits are not inert---blanking them
+destroys the prediction---but a classical layer of equal width does as well. Strong classical baselines (GRU,
+ridge regression) are at least as accurate.
+
+These conclusions are limited by the setting. Circuits are simulated without noise or shot statistics, and the
+models are small (600--900 parameters, 4 qubits) so that simulation remains tractable; larger circuits or real
+hardware could behave differently. The data are a single C-MAPSS subset with 5 seeds; our significance rule
+requires agreement of the engine and seed intervals and is therefore conservative. The sensitivity analysis is
+one-factor-at-a-time and does not capture interactions. MNAR missingness was not studied. All transfer data sets
+are Brazilian, because we could not verify openly licensed, anonymously downloadable hourly series from other
+Latin-American countries, and none of them has RUL labels. Timing depends on the machine used.
+
+%=====================================================================
+\section{Conclusion}
+We integrated three hybrid quantum--classical sequence models into an agentic digital twin for turbofan prognostics
+and evaluated them against parameter-matched classical twins under a conservative paired statistical protocol. In
+ten-model, ablation, sensitivity, missing-data, transfer and complexity experiments, no quantum model was
+significantly better than its classical twin, and none of our results is evidence of quantum advantage. The
+classical-twin design and the engine-blocked tests are simple to reproduce and we recommend them for future
+evaluations of hybrid models. Future work includes the remaining C-MAPSS subsets, noise-aware simulation and
+hardware runs, larger circuits, and joint quantum--classical hyperparameter search.
+
+%=====================================================================
+\section{Reproducibility}
+Every training run is stored once with its configuration, seed, metrics, per-engine predictions, timings and
+software versions, and the reported tables are regenerated from these records. An independent verification script
+recomputes the metrics, statistical tests and accuracy tables of all six experiments from the stored predictions
+and reproduces selected runs bit for bit. Result identifiers: sensitivity \texttt{20261119\_165548}, ablation
+\texttt{20261119\_180911}, ten-model comparison \texttt{20261119\_175934}, missing data \texttt{20261114\_154858},
+transfer \texttt{20261114\_170005}, complexity \texttt{20261114\_165942}.
+
+% TODO(author): add acknowledgments/funding if applicable; otherwise leave this section out.
+
+%=====================================================================
+\begin{thebibliography}{00}
+\bibitem{saxena2008} A. Saxena, K. Goebel, D. Simon, and N. Eklund, ``Damage propagation modeling for aircraft engine run-to-failure simulation,'' in \textit{Proc. Int. Conf. Prognostics and Health Management (PHM)}, Denver, CO, USA, 2008, pp. 1--9.
+\bibitem{heimes2008} F. O. Heimes, ``Recurrent neural networks for remaining useful life estimation,'' in \textit{Proc. Int. Conf. Prognostics and Health Management (PHM)}, Denver, CO, USA, 2008, pp. 1--6.
+\bibitem{zheng2017} S. Zheng, K. Ristovski, A. Farahat, and C. Gupta, ``Long short-term memory network for remaining useful life estimation,'' in \textit{Proc. IEEE Int. Conf. Prognostics and Health Management (ICPHM)}, 2017, pp. 88--95.
+\bibitem{li2018} X. Li, Q. Ding, and J.-Q. Sun, ``Remaining useful life estimation in prognostics using deep convolution neural networks,'' \textit{Reliability Engineering \& System Safety}, vol. 172, pp. 1--11, 2018.
+\bibitem{hochreiter1997} S. Hochreiter and J. Schmidhuber, ``Long short-term memory,'' \textit{Neural Computation}, vol. 9, no. 8, pp. 1735--1780, 1997.
+\bibitem{cho2014} K. Cho \textit{et al.}, ``Learning phrase representations using RNN encoder--decoder for statistical machine translation,'' in \textit{Proc. EMNLP}, 2014, pp. 1724--1734.
+\bibitem{vaswani2017} A. Vaswani \textit{et al.}, ``Attention is all you need,'' in \textit{Advances in Neural Information Processing Systems}, vol. 30, 2017.
+\bibitem{preskill2018} J. Preskill, ``Quantum computing in the NISQ era and beyond,'' \textit{Quantum}, vol. 2, p. 79, 2018.
+\bibitem{cerezo2021} M. Cerezo \textit{et al.}, ``Variational quantum algorithms,'' \textit{Nature Reviews Physics}, vol. 3, pp. 625--644, 2021.
+\bibitem{schuld2020} M. Schuld, A. Bocharov, K. M. Svore, and N. Wiebe, ``Circuit-centric quantum classifiers,'' \textit{Physical Review A}, vol. 101, no. 3, p. 032308, 2020.
+\bibitem{chen2022qlstm} S. Y.-C. Chen, S. Yoo, and Y.-L. L. Fang, ``Quantum long short-term memory,'' in \textit{Proc. IEEE Int. Conf. Acoustics, Speech and Signal Processing (ICASSP)}, 2022, pp. 8622--8626.
+\bibitem{disipio2022} R. Di Sipio, J.-H. Huang, S. Y.-C. Chen, S. Mangini, and M. Worring, ``The dawn of quantum natural language processing,'' in \textit{Proc. IEEE Int. Conf. Acoustics, Speech and Signal Processing (ICASSP)}, 2022, pp. 8612--8616.
+\bibitem{bergholm2018} V. Bergholm \textit{et al.}, ``PennyLane: Automatic differentiation of hybrid quantum-classical computations,'' arXiv:1811.04968, 2018.
+\bibitem{paszke2019} A. Paszke \textit{et al.}, ``PyTorch: An imperative style, high-performance deep learning library,'' in \textit{Advances in Neural Information Processing Systems}, vol. 32, 2019.
+\bibitem{pedregosa2011} F. Pedregosa \textit{et al.}, ``Scikit-learn: Machine learning in Python,'' \textit{Journal of Machine Learning Research}, vol. 12, pp. 2825--2830, 2011.
+\bibitem{demsar2006} J. Dem\v{s}ar, ``Statistical comparisons of classifiers over multiple data sets,'' \textit{Journal of Machine Learning Research}, vol. 7, pp. 1--30, 2006.
+\bibitem{friedman1937} M. Friedman, ``The use of ranks to avoid the assumption of normality implicit in the analysis of variance,'' \textit{Journal of the American Statistical Association}, vol. 32, no. 200, pp. 675--701, 1937.
+\bibitem{iman1980} R. L. Iman and J. M. Davenport, ``Approximations of the critical region of the Friedman statistic,'' \textit{Communications in Statistics -- Theory and Methods}, vol. 9, no. 6, pp. 571--595, 1980.
+\bibitem{wilcoxon1945} F. Wilcoxon, ``Individual comparisons by ranking methods,'' \textit{Biometrics Bulletin}, vol. 1, no. 6, pp. 80--83, 1945.
+\bibitem{holm1979} S. Holm, ``A simple sequentially rejective multiple test procedure,'' \textit{Scandinavian Journal of Statistics}, vol. 6, no. 2, pp. 65--70, 1979.
+\bibitem{rubin1976} D. B. Rubin, ``Inference and missing data,'' \textit{Biometrika}, vol. 63, no. 3, pp. 581--592, 1976.
+\bibitem{vanbuuren2011} S. van Buuren and K. Groothuis-Oudshoorn, ``mice: Multivariate imputation by chained equations in R,'' \textit{Journal of Statistical Software}, vol. 45, no. 3, pp. 1--67, 2011.
+\bibitem{vargas2019} R. E. V. Vargas \textit{et al.}, ``A realistic and public dataset with rare undesirable real events in oil wells,'' \textit{Journal of Petroleum Science and Engineering}, vol. 181, p. 106223, 2019.
+\bibitem{petrobras3w} Petrobras, ``3W dataset,'' GitHub repository. [Online]. Available: \url{https://github.com/petrobras/3W}
+\bibitem{onsload} Operador Nacional do Sistema El\'{e}trico (ONS), ``Curva de carga hor\'{a}ria,'' open data portal (CC BY 4.0). [Online]. Available: \url{https://dados.ons.org.br/dataset/curva-carga}
+\bibitem{onshydro} Operador Nacional do Sistema El\'{e}trico (ONS), ``Dados hidrol\'{o}gicos -- reservat\'{o}rios (hor\'{a}rio),'' open data portal (CC BY 4.0). [Online]. Available: \url{https://dados.ons.org.br/dataset/dados-hidrologicos-res-ho}
+\end{thebibliography}
+
+\end{document}
