@@ -61,9 +61,9 @@ set_text(P[3], "Quantum-Enhanced Agentic Digital Twin for Predictive Maintenance
 set_text(P[4], "[Please confirm this is exactly the project title assigned to you; replace it if not]", color=RED)
 # Team members and institutes as given by the student (mobile numbers deliberately left out): 3 x 2 borderless block
 AUTHORS = [
+    ("Malladi Nanda Gopal", ["SRM Institute of Science and Technology"], "nandagopal.m08@gmail.com"),
     ("Khushi", ["Panjab University, Chandigarh"], "khushik1617@gmail.com"),
     ("Kota Sravyya", ["Gayatri Vidya Parishad College of Engineering for Women"], "sravyakota146@gmail.com"),
-    ("Malladi Nanda Gopal", ["SRM Institute of Science and Technology"], "nandagopal.m08@gmail.com"),
     ("Peddinti Hemanth Kumar", ["GITAM (Deemed to be University)"], "hemanthkumarpeddinti955@gmail.com"),
     ("Sattwik Singha", ["Meghnad Saha Institute of Technology"], "sattwiksingha@gmail.com"),
     ("Soumalya Bairagi", ["Asutosh College"], "soumalyabairagi@gmail.com"),
