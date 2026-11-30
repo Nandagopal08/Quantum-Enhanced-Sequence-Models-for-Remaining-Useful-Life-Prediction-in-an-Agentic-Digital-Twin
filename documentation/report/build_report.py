@@ -59,27 +59,24 @@ set_text(P[0], "AUTUMN INTERNSHIP PROJECT REPORT", color=RGBColor(0, 0, 0))
 P[0].runs[0].font.bold = True
 set_text(P[3], "Quantum-Enhanced Agentic Digital Twin for Predictive Maintenance with Missing Sensor Data")
 set_text(P[4], "[Please confirm this is exactly the project title assigned to you; replace it if not]", color=RED)
-# Authors exactly as in the IEEE paper (documentation/paper/quantum_rul_paper.tex): 2 x 2 borderless block
+# Team members and institutes as given by the student (mobile numbers deliberately left out): 3 x 2 borderless block
 AUTHORS = [
-    ("Malladi Nanda Gopal", ["Computing Technologies, School of Computing", "SRM Institute of Science and Technology"],
-     "Chennai, India", "nandagopal.m08@gmail.com"),
-    ("Khushi", ["Institute for Advanced Research in Science (IARSc)"], "Bengaluru, Karnataka, India",
-     "khushik1617@gmail.com"),
-    ("P Hemanth Kumar", ["GITAM University"], "Visakhapatnam, India", "hemanthkumarpeddinti955@gmail.com"),
-    ("Suvra Jyoti Choudhury", ["Dept. of Computer Science and Engineering",
-                               "Indian Institute of Information Technology (IIIT) Nagpur"],
-     "Nagpur, India", "schoudhury@iiitn.ac.in"),
+    ("Khushi", ["Panjab University, Chandigarh"], "khushik1617@gmail.com"),
+    ("Kota Sravyya", ["Gayatri Vidya Parishad College of Engineering for Women"], "sravyakota146@gmail.com"),
+    ("Malladi Nanda Gopal", ["SRM Institute of Science and Technology"], "nandagopal.m08@gmail.com"),
+    ("Peddinti Hemanth Kumar", ["GITAM (Deemed to be University)"], "hemanthkumarpeddinti955@gmail.com"),
+    ("Sattwik Singha", ["Meghnad Saha Institute of Technology"], "sattwiksingha@gmail.com"),
+    ("Soumalya Bairagi", ["Asutosh College"], "soumalyabairagi@gmail.com"),
 ]
 set_text(P[7], "Course / batch: [to be filled]")
 P[7].runs[0].font.size = Pt(14)
 P[7].runs[0].font.color.rgb = RED
-_tbl = doc.add_table(rows=2, cols=2)           # created at the end of the body, then moved under the title
+_tbl = doc.add_table(rows=3, cols=2)           # created at the end of the body, then moved under the title
 _tbl.alignment = 1
-for k, (name, affs, city, mail) in enumerate(AUTHORS):
+for k, (name, affs, mail) in enumerate(AUTHORS):
     cell = _tbl.cell(k // 2, k % 2)
     cell.width = Inches(3.2)
-    lines = [(name, 13, True, False)] + [(a, 11, False, True) for a in affs] + [(city, 11, False, False),
-                                                                              (mail, 11, False, False)]
+    lines = [(name, 13, True, False)] + [(a, 11, False, True) for a in affs] + [(mail, 11, False, False)]
     for i, (text, size, bold, italic) in enumerate(lines):
         par = cell.paragraphs[0] if i == 0 else cell.add_paragraph()
         par.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -93,7 +90,9 @@ for i in (9, 10, 11):                         # drop the template's blank spacer
     if not P[i].text.strip():
         P[i]._p.getparent().remove(P[i]._p)
 set_text(P[13], "")                            # "(Do not change the dates)" instruction removed; dates unchanged
-set_text(P[17], "Project Mentor: [Mentor name — to be filled]")
+set_text(P[17], "Project Mentor: Dr. Suvra Jyoti Choudhury")
+_m = P[17].add_run("\ncshuvrajyoti@gmail.com")
+_m.font.name, _m.font.size = TNR, Pt(13)
 
 # ------------------------------------------------------------------ remove the template's body after the cover
 body = doc.element.body
