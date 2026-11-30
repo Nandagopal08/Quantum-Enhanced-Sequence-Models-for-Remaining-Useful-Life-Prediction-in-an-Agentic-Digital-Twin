@@ -22,23 +22,23 @@
 \title{Quantum-Enhanced Sequence Models for Remaining-Useful-Life Prediction in an Agentic Digital Twin:
 A Controlled Comparison with Classical Twins}
 
-\author{\IEEEauthorblockN{1\textsuperscript{st} Malladi Nanda Gopal}
+\author{\IEEEauthorblockN{ Malladi Nanda Gopal}
 \IEEEauthorblockA{\textit{Computing Technologies, School of Computing} \\
 \textit{SRM Institute of Science and Technology}\\
 Chennai, India \\
 nandagopal.m08@gmail.com}
 \and
-\IEEEauthorblockN{2\textsuperscript{nd} Khushi}
+\IEEEauthorblockN{ Khushi}
 \IEEEauthorblockA{\textit{Institute for Advanced Research in Science (IARSc)} \\
 Bengaluru, Karnataka, India \\
 khushik1617@gmail.com}
 \and
-\IEEEauthorblockN{3\textsuperscript{rd} P Hemanth Kumar}
+\IEEEauthorblockN{P Hemanth Kumar}
 \IEEEauthorblockA{\textit{GITAM University} \\
 Visakhapatnam, India \\
 hemanthkumarpeddinti955@gmail.com}
 \and
-\IEEEauthorblockN{4\textsuperscript{th} Suvra Jyoti Choudhury}
+\IEEEauthorblockN{Suvra Jyoti Choudhury}
 \IEEEauthorblockA{\textit{Dept. of Computer Science and Engineering} \\
 \textit{Indian Institute of Information Technology (IIIT) Nagpur}\\
 Nagpur, India \\
@@ -61,7 +61,9 @@ but no quantum model differs significantly from its classical twin under a Holm-
 requires engine- and seed-level confidence intervals to exclude zero. The best Quantum LSTM reaches a test RMSE of
 $17.72 \pm 0.33$ cycles, against $16.52 \pm 0.97$ for a classical GRU, while its simulated circuits make inference
 104 times slower than its classical twin. Replacing trained circuit outputs by their batch mean raises the RMSE to
-41.93, so the circuits are used, but not better than a classical layer of equal width. All circuits are simulated;
+41.93, so the circuits are used, but not better than a classical layer of equal width. As imputers, the quantum
+models are also outperformed by classical MICE, whose imputation error is lowest in all 15 missing-data conditions
+(0.585 vs 0.623 for the best quantum imputer under MCAR). All circuits are simulated;
 we claim no quantum advantage.
 \end{abstract}
 
@@ -124,7 +126,9 @@ The models are part of a predictive-maintenance system with a FastAPI backend, a
 agents. The agents obtain every number through tools (RUL forecast, imputation, risk and cost); an optional language
 model writes only the narrative, and any narrative citing a number not present in the tool outputs is rejected and
 replaced by a deterministic report. A missing-data agent profiles a window, selects an imputer from measured
-benchmark results, checks the imputation on artificially hidden observed values and then forecasts RUL. This paper
+benchmark results, checks the imputation on artificially hidden observed values and then forecasts RUL. The
+dashboard reports the quantum imputers side by side with their classical twins and with classical baselines,
+including MICE~\cite{vanbuuren2011}, measured on identical windows, masks and seeds. This paper
 evaluates the sequence models that the twin uses; the agents are not part of the measured comparisons.
 
 \subsection{Variational circuit block}
@@ -147,6 +151,13 @@ $[x_t, h_{t-1}]$ is a VQC block; the LSTM cell algebra is unchanged. With hidden
 sub-layer are VQC blocks; attention weights remain classical.
 \textbf{Quantum CNN-LSTM}: one VQC is applied to every causal patch of 4 steps $\times$ all sensors (a 1-D
 quanvolution), followed by a Quantum LSTM.
+\textbf{Quantum imputers.} The same three architectures are also trained in sequence-to-sequence mode as
+imputers. The input is the linearly interpolated window concatenated with its missingness mask ($2\times15$
+channels); the output is a residual correction to the interpolation, and observed values are always kept. Each
+imputer is trained once on random missing rates of 5--60\,\% (MCAR and outage masks). Their classical reference
+is MICE~\cite{vanbuuren2011} (scikit-learn \texttt{IterativeImputer}~\cite{pedregosa2011}), fitted on the
+training engines only, so the quantum imputers are compared both with a circuit-free twin and with a strong
+statistical imputer.
 
 \textbf{Classical twins.} In each twin every VQC is replaced by $\tanh(W x + b)$ with $W\in\mathbb{R}^{q\times q}$,
 keeping all other layers, the optimiser, data and seeds identical. A quantum-vs-twin comparison therefore isolates
@@ -289,8 +300,40 @@ architectures trained as residual imputers (3 seeds, identical masks for every m
 in standardised units). MICE~\cite{vanbuuren2011} has the lowest error in all 15 conditions
 (Table~\ref{tab:miss}, Fig.~\ref{fig:miss}); the best learned imputer differs significantly from MICE in 12 of 15
 conditions, none in its favour. Quantum and twin imputers are close (e.g., Quantum Transformer 0.623 vs
-Transformer twin 0.621 under MCAR). Feeding the imputed windows to the Quantum LSTM raises its RUL error
-moderately---from 17.50 with complete data to 17.86 at 30\,\% MCAR with MICE.
+Transformer twin 0.621 under MCAR).
+
+\textbf{Quantum imputers vs MICE.} Every quantum imputer has a higher error than MICE under every mechanism
+(Table~\ref{tab:miss}): averaged over 10--50\,\%, the best quantum imputer, the Quantum Transformer, is 6.5\,\%
+(MCAR), 8.3\,\% (MAR) and 6.4\,\% (outages) worse than MICE, and the Quantum LSTM and Quantum CNN-LSTM are
+further behind. All learned imputers beat linear interpolation. The gap to MICE is largest under MAR, whose masks
+were not seen when training the learned imputers, whereas MICE models the dependence between sensors directly.
+Downstream, the advantage of MICE is smaller (Table~\ref{tab:down}): with the Quantum LSTM as RUL model, MICE gives
+the lowest RUL error of all twelve imputers in 5 of the 6 settings shown (the Transformer twin is best at 30\,\%
+MAR), and the quantum imputers stay within 0.7 cycles of it, whereas mean imputation raises the RUL error by up to
+18.4 cycles. With complete data the same RUL model
+reaches 17.50.
+
+\begin{table}[t]
+\caption{Downstream RUL RMSE (cycles) of the Quantum LSTM after each imputer; mean over 3 seeds. Complete data: 17.50}
+\label{tab:down}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lcccccc}
+\toprule
+ & \multicolumn{2}{c}{MCAR} & \multicolumn{2}{c}{MAR} & \multicolumn{2}{c}{Outage} \\
+Imputer & 30\,\% & 50\,\% & 30\,\% & 50\,\% & 30\,\% & 50\,\% \\
+\midrule
+Mean & 20.86 & 26.50 & 28.92 & 35.93 & 19.35 & 21.42 \\
+Linear & 18.11 & 19.21 & 18.05 & 19.92 & 17.92 & 17.80 \\
+MICE & \textbf{17.86} & \textbf{18.67} & 17.99 & \textbf{19.07} & \textbf{17.78} & \textbf{17.44} \\
+Quantum LSTM & 17.97 & 19.34 & 17.98 & 19.71 & 17.81 & 17.93 \\
+Quantum Transformer & 17.89 & 19.33 & 17.90 & 19.72 & 17.89 & 17.85 \\
+Quantum CNN-LSTM & 17.97 & 19.18 & 18.04 & 19.85 & 17.91 & 17.77 \\
+Transformer twin & 18.10 & 19.21 & \textbf{17.80} & 19.76 & 17.92 & 17.98 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \begin{table}[t]
 \caption{Imputation RMSE (standardised units) averaged over 10--50\,\% missing; 3 seeds}
@@ -379,7 +422,8 @@ Across six experiments the evidence is consistent: replacing a classical layer b
 the same width neither significantly improves nor significantly degrades RUL prediction on FD001, while it makes
 simulated training and inference one to two orders of magnitude slower. The circuits are not inert---blanking them
 destroys the prediction---but a classical layer of equal width does as well. Strong classical baselines (GRU,
-ridge regression) are at least as accurate.
+ridge regression) are at least as accurate, and for imputation the classical MICE is more accurate than every
+quantum imputer, although the downstream RUL differences are small.
 
 These conclusions are limited by the setting. Circuits are simulated without noise or shot statistics, and the
 models are small (600--900 parameters, 4 qubits) so that simulation remains tractable; larger circuits or real
@@ -394,7 +438,8 @@ Latin-American countries, and none of them has RUL labels. Timing depends on the
 We integrated three hybrid quantum--classical sequence models into an agentic digital twin for turbofan prognostics
 and evaluated them against parameter-matched classical twins under a conservative paired statistical protocol. In
 ten-model, ablation, sensitivity, missing-data, transfer and complexity experiments, no quantum model was
-significantly better than its classical twin, and none of our results is evidence of quantum advantage. The
+significantly better than its classical twin, and as imputers all quantum models were less accurate than MICE;
+none of our results is evidence of quantum advantage. The
 classical-twin design and the engine-blocked tests are simple to reproduce and we recommend them for future
 evaluations of hybrid models. Future work includes the remaining C-MAPSS subsets, noise-aware simulation and
 hardware runs, larger circuits, and joint quantum--classical hyperparameter search.

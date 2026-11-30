@@ -7,7 +7,7 @@ import { Badge, Button, Card, ErrorBox, Field, Input, JobPanel, Loading, Notice,
 import { ChartBox, PALETTE, tooltipStyle } from "../components/charts";
 import MissingDataAgent, { MODEL_LABEL } from "../components/MissingDataAgent";
 
-const METHOD_COLOR = { mean: "#94a3b8", locf: "#64748b", linear: "#0f172a", q_lstm: PALETTE[0], q_transformer: PALETTE[5],
+const METHOD_COLOR = { mean: "#94a3b8", locf: "#64748b", linear: "#0f172a", mice: "#b45309", q_lstm: PALETTE[0], q_transformer: PALETTE[5],
   q_cnn_lstm: PALETTE[4], c_lstm: PALETTE[1], c_transformer: PALETTE[6], c_cnn_lstm: PALETTE[3] };
 const pm = (v, sd, d = 2) => (sd === null || sd === undefined ? fmt.n(v, d) : `${fmt.n(v, d)} ± ${fmt.n(sd, d)}`);
 
@@ -18,7 +18,7 @@ const Unavailable = ({ children }) => <div className="rounded-lg border border-d
 function StatsTable({ rows, unit = 3 }) {
   return (
     <Table rows={rows} rowKey={(x) => `${x.a}-${x.b}-${x.pattern || ""}-${x.rate || ""}`} empty="No paired comparisons in this report" columns={[
-      { key: "c", label: "A vs B", render: (x) => `${MODEL_LABEL[x.a] || x.a} vs ${MODEL_LABEL[x.b] || x.b}` },
+      { key: "c", label: "A vs B", render: (x) => <>{`${MODEL_LABEL[x.a] || x.a} vs ${MODEL_LABEL[x.b] || x.b}`}{x.source === "research" && <span className="ml-1 text-xs text-slate-400">(research study)</span>}</> },
       { key: "d", label: "RMSE(A) − RMSE(B)", align: "right", render: (x) => fmt.n(x.rmse_diff, unit) },
       { key: "ci", label: "95% CI (engines)", align: "right", render: (x) => ci(x.bootstrap_ci95) },
       { key: "sci", label: "95% CI (seeds)", align: "right", render: (x) => ci(x.seed_t_ci95) },
@@ -132,9 +132,11 @@ export default function QuantumSequenceLab() {
               <LineChart data={chart.data}><CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey="rate" /><YAxis domain={["auto", "auto"]} width={50} />
                 <Tooltip {...tooltipStyle} formatter={(v, n) => [fmt.n(v, 4), MODEL_LABEL[n] || n]} /><Legend formatter={(n) => MODEL_LABEL[n] || n} />
                 {chart.methods.map((m) => <Line key={m} dataKey={m} stroke={METHOD_COLOR[m]} strokeWidth={m.startsWith("q_") ? 2.5 : 1.5}
-                  strokeDasharray={["mean", "locf", "linear"].includes(m) ? "4 3" : undefined} dot={{ r: 3 }} />)}
+                  strokeDasharray={["mean", "locf", "linear", "mice"].includes(m) ? "4 3" : undefined} dot={{ r: 3 }} />)}
               </LineChart>
             </ChartBox>
+            {r.imputation.mice && <p className="mt-2 text-xs text-slate-500">MICE (dashed, brown) comes from the missing-data research experiment
+              ({r.imputation.mice.source}): {r.imputation.mice.description}. It was not re-run here, and the agent's imputer ranking does not include it.</p>}
             <div className="mt-4 text-xs font-semibold text-slate-600">Paired comparisons at 30 % missing ({pattern})</div>
             <div className="mt-1">{r.statistics ? <StatsTable rows={impStats} unit={4} /> : <Unavailable>Not in this report.</Unavailable>}</div>
             <div className="mt-4 text-xs font-semibold text-slate-600">Learned imputers — training diagnostics</div>
@@ -158,6 +160,8 @@ export default function QuantumSequenceLab() {
                   render: (x) => { const c = x.m === "complete_data" ? downstream.clean[rm] : downstream.cell(rm, x.m); return c ? pm(c.rul_rmse, c.rul_rmse_std) : "—"; } })),
               ]} />
             )}
+            {downstream.methods.includes("mice") && <p className="mt-2 text-xs text-slate-500">MICE downstream errors come from the research experiment, which
+              forecast with the Quantum LSTM, the LSTM twin and the Transformer twin only (“—” for the other models).</p>}
           </Card>
         </>
       )}

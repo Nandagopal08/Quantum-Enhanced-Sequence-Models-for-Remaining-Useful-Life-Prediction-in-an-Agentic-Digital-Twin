@@ -101,6 +101,7 @@ def report(subset: str = "FD001", detail: Literal["summary", "full"] = "summary"
         raise HTTPException(404, "no quantum sequence benchmark yet; run POST /api/qseq/benchmark "
                                  "or scripts/run_quantum_seq.py")
     r = {**r, "rul": {**r["rul"], "accuracy": _accuracy(subset, r)}}
+    r = _with_mice(subset, r)
     if detail == "full":
         return r
     out = {**r, "rul": {k: v for k, v in r["rul"].items() if k != "predictions"},
@@ -129,6 +130,50 @@ def _accuracy(subset: str, report: dict) -> list | None:
     table = rul_accuracy_table(raw["rul_predictions"]) if raw and raw.get("run_tag") == tag else None
     _ACC_CACHE[subset] = (tag, table)
     return table
+
+
+def _with_mice(subset: str, report: dict) -> dict:
+    """Add MICE (measured in the missing-data research experiment) to the response for display only.
+
+    The research experiment evaluates MICE on the same evaluation windows, the same published MCAR / block masks, the
+    same seeds and the same saved RUL models as this benchmark (its linear-interpolation and learned-imputer numbers
+    are identical to this report's), so its MICE rows are directly comparable. They are added only when the seeds
+    match, are tagged ``source: "research"``, and are never written to the report file — the agent's imputer ranking
+    is unchanged."""
+    from ..storage import paths
+    from ..storage.fileio import read_json
+
+    if subset != "FD001":
+        return report
+    base = paths.root / "results" / "missing_data_comparison"
+    try:
+        s = read_json(base / (base / "LATEST").read_text().strip() / "summary.json")
+    except (FileNotFoundError, OSError):
+        return report
+    if not s or sorted(s.get("config", {}).get("seeds", [])) != sorted(report.get("seeds", [])):
+        return report
+    src = {"source": "research", "experiment_id": s.get("experiment_id")}
+    rows = [r for r in s.get("rows", []) if r.get("method") == "mice" and r.get("mechanism") in ("mcar", "block")]
+    if not rows:
+        return report
+    evaluation = [{"method": "mice", "pattern": r["mechanism"], "rate": r["rate"], "n_seeds": r.get("n_seeds"),
+                   "rmse": r["rmse"][0], "rmse_std": r["rmse"][1], "mae": r["mae"][0], "mae_std": r["mae"][1],
+                   "observed_rate": r.get("observed_rate"), **src} for r in rows]
+    models = sorted({k[len("rul_rmse_"):] for r in rows for k in r if k.startswith("rul_rmse_")})
+    downstream = [{"method": "mice", "pattern": r["mechanism"], "rate": r["rate"], "rul_model": m, "n_seeds": r.get("n_seeds"),
+                   "rul_rmse": r[f"rul_rmse_{m}"][0], "rul_rmse_std": r[f"rul_rmse_{m}"][1], **src}
+                  for r in rows for m in models if r.get(f"rul_rmse_{m}") and r[f"rul_rmse_{m}"][0] is not None]
+    tests = [{**{k: v for k, v in t.items() if k != "mechanism"}, "pattern": t["mechanism"], **src,
+              "family": "research study (Holm within its own family)"}
+             for t in s.get("tests", []) if "mice" in (t.get("a"), t.get("b")) and t.get("mechanism") in ("mcar", "block")]
+    imp = {**report["imputation"], "evaluation": report["imputation"]["evaluation"] + evaluation,
+           "mice": {"source": "results/missing_data_comparison/" + str(s.get("experiment_id")),
+                    "description": "MICE (scikit-learn IterativeImputer) fitted on training engines only; same windows, "
+                                   "masks and seeds as this benchmark"}}
+    out = {**report, "imputation": imp, "downstream_rul": (report.get("downstream_rul") or []) + downstream}
+    if report.get("statistics"):
+        out["statistics"] = {**report["statistics"], "imputation": (report["statistics"].get("imputation") or []) + tests}
+    return out
 
 
 def _cached_report(subset: str) -> dict | None:

@@ -11,7 +11,7 @@ export const STEPS = ["data_quality", "plan", "impute", "check", "forecast", "re
 const LABEL = { data_quality: "Data quality", plan: "Plan", impute: "Impute", check: "Check", forecast: "Forecast", report: "Report" };
 export const MODEL_LABEL = { q_lstm: "Quantum LSTM", q_transformer: "Quantum Transformer", q_cnn_lstm: "Quantum CNN-LSTM",
   c_lstm: "LSTM (classical twin)", c_transformer: "Transformer (classical twin)", c_cnn_lstm: "CNN-LSTM (classical twin)",
-  mean: "Mean fill", locf: "Last obs. carried forward", linear: "Linear interpolation" };
+  mean: "Mean fill", locf: "Last obs. carried forward", linear: "Linear interpolation", mice: "MICE" };
 const DONE = ["completed", "failed", "insufficient_data", "completed_without_forecast"];
 const IMPUTERS = ["mean", "locf", "linear", "q_lstm", "q_transformer", "q_cnn_lstm", "c_lstm", "c_transformer", "c_cnn_lstm"];
 
