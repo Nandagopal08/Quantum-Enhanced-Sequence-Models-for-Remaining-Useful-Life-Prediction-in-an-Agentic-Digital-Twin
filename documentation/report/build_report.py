@@ -62,6 +62,34 @@ set_text(P[4], "[Please confirm this is exactly the project title assigned to yo
 set_text(P[7], "Malladi Nanda Gopal")
 set_text(P[8], "[Course / batch — to be filled], SRM Institute of Science and Technology, Chennai")
 P[8].runs[0].font.size = Pt(16)
+# team members: a block of new centred paragraphs after the course line
+TEAM = [("Malladi Nanda Gopal", "SRM Institute of Science and Technology, Chennai"),
+        ("Khushi", "Institute for Advanced Research in Science (IARSc), Bengaluru"),
+        ("P Hemanth Kumar", "GITAM University, Visakhapatnam"),
+        ("Suvra Jyoti Choudhury", "Dept. of CSE, IIIT Nagpur")]
+
+
+def _cover_par(after_el, parts, space_before=0):
+    from docx.text.paragraph import Paragraph
+    el = OxmlElement("w:p")
+    after_el.addnext(el)
+    par = Paragraph(el, P[8]._parent)
+    par.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    par.paragraph_format.space_before = Pt(space_before)
+    par.paragraph_format.space_after = Pt(2)
+    for text, size, bold in parts:
+        r = par.add_run(text)
+        r.font.name, r.font.size, r.bold = TNR, Pt(size), bold
+    return el
+
+
+_last = _cover_par(P[8]._p, [("Team Members", 14, True)], space_before=14)
+for name, aff in TEAM:
+    _last = _cover_par(_last, [(name, 13, True), (" — " + aff, 12, False)])
+P[12].paragraph_format.space_before = Pt(24)       # internship period line
+for i in (9, 10, 11):                         # drop the template's blank spacer lines to keep the cover on one page
+    if not P[i].text.strip():
+        P[i]._p.getparent().remove(P[i]._p)
 set_text(P[13], "")                            # "(Do not change the dates)" instruction removed; dates unchanged
 set_text(P[17], "Project Mentor: [Mentor name — to be filled]")
 
