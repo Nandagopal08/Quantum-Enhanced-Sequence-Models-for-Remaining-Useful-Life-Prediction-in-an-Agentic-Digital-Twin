@@ -59,34 +59,36 @@ set_text(P[0], "AUTUMN INTERNSHIP PROJECT REPORT", color=RGBColor(0, 0, 0))
 P[0].runs[0].font.bold = True
 set_text(P[3], "Quantum-Enhanced Agentic Digital Twin for Predictive Maintenance with Missing Sensor Data")
 set_text(P[4], "[Please confirm this is exactly the project title assigned to you; replace it if not]", color=RED)
-set_text(P[7], "Malladi Nanda Gopal")
-set_text(P[8], "[Course / batch — to be filled], SRM Institute of Science and Technology, Chennai")
-P[8].runs[0].font.size = Pt(16)
-# team members: a block of new centred paragraphs after the course line
-TEAM = [("Malladi Nanda Gopal", "SRM Institute of Science and Technology, Chennai"),
-        ("Khushi", "Institute for Advanced Research in Science (IARSc), Bengaluru"),
-        ("P Hemanth Kumar", "GITAM University, Visakhapatnam"),
-        ("Suvra Jyoti Choudhury", "Dept. of CSE, IIIT Nagpur")]
-
-
-def _cover_par(after_el, parts, space_before=0):
-    from docx.text.paragraph import Paragraph
-    el = OxmlElement("w:p")
-    after_el.addnext(el)
-    par = Paragraph(el, P[8]._parent)
-    par.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    par.paragraph_format.space_before = Pt(space_before)
-    par.paragraph_format.space_after = Pt(2)
-    for text, size, bold in parts:
+# Authors exactly as in the IEEE paper (documentation/paper/quantum_rul_paper.tex): 2 x 2 borderless block
+AUTHORS = [
+    ("Malladi Nanda Gopal", ["Computing Technologies, School of Computing", "SRM Institute of Science and Technology"],
+     "Chennai, India", "nandagopal.m08@gmail.com"),
+    ("Khushi", ["Institute for Advanced Research in Science (IARSc)"], "Bengaluru, Karnataka, India",
+     "khushik1617@gmail.com"),
+    ("P Hemanth Kumar", ["GITAM University"], "Visakhapatnam, India", "hemanthkumarpeddinti955@gmail.com"),
+    ("Suvra Jyoti Choudhury", ["Dept. of Computer Science and Engineering",
+                               "Indian Institute of Information Technology (IIIT) Nagpur"],
+     "Nagpur, India", "schoudhury@iiitn.ac.in"),
+]
+set_text(P[7], "Course / batch: [to be filled]")
+P[7].runs[0].font.size = Pt(14)
+P[7].runs[0].font.color.rgb = RED
+_tbl = doc.add_table(rows=2, cols=2)           # created at the end of the body, then moved under the title
+_tbl.alignment = 1
+for k, (name, affs, city, mail) in enumerate(AUTHORS):
+    cell = _tbl.cell(k // 2, k % 2)
+    cell.width = Inches(3.2)
+    lines = [(name, 13, True, False)] + [(a, 11, False, True) for a in affs] + [(city, 11, False, False),
+                                                                              (mail, 11, False, False)]
+    for i, (text, size, bold, italic) in enumerate(lines):
+        par = cell.paragraphs[0] if i == 0 else cell.add_paragraph()
+        par.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        par.paragraph_format.space_after = Pt(0 if i < len(lines) - 1 else 12)
         r = par.add_run(text)
-        r.font.name, r.font.size, r.bold = TNR, Pt(size), bold
-    return el
-
-
-_last = _cover_par(P[8]._p, [("Team Members", 14, True)], space_before=14)
-for name, aff in TEAM:
-    _last = _cover_par(_last, [(name, 13, True), (" — " + aff, 12, False)])
-P[12].paragraph_format.space_before = Pt(24)       # internship period line
+        r.font.name, r.font.size, r.bold, r.italic = TNR, Pt(size), bold, italic
+P[6]._p.addnext(_tbl._tbl)                     # author block takes the place of "Student Name"
+P[8]._p.getparent().remove(P[8]._p)            # course/institute line now covered by the author block + course line
+P[12].paragraph_format.space_before = Pt(18)       # internship period line
 for i in (9, 10, 11):                         # drop the template's blank spacer lines to keep the cover on one page
     if not P[i].text.strip():
         P[i]._p.getparent().remove(P[i]._p)
