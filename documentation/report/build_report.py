@@ -394,8 +394,7 @@ sub("9. Tools")
 para("Python 3, PyTorch, PennyLane, Qiskit, scikit-learn, SciPy, pandas, NumPy, Matplotlib, LangGraph/LangChain, "
      "FastAPI, React (Vite, Recharts), SQLite; executed locally on macOS (Apple M4).")
 sub("10. Code")
-para("The complete source code is kept in the GitHub repository: https://github.com/Nandagopal08/Quantum-Agent-")
-placeholder("[Please confirm that the repository is accessible to the evaluators and that the latest branch has been pushed]")
+para("The complete source code is kept in the GitHub repository: https://github.com/Nandagopal08/Quantum-Enhanced-Sequence-Models-for-Remaining-Useful-Life-Prediction-in-an-Agentic-Digital-Twin")
 
 # ================================================================== DATA ANALYSIS AND RESULTS
 heading("Data Analysis and Results")
@@ -612,7 +611,7 @@ for i, rtext in enumerate(refs, 1):
 sub("Appendix B: Survey questionnaire")
 para("Not applicable — no survey was conducted; the project uses public benchmark data sets only.")
 sub("Appendix C: GitHub link for the code")
-para("https://github.com/Nandagopal08/Quantum-Agent-")
+para("https://github.com/Nandagopal08/Quantum-Enhanced-Sequence-Models-for-Remaining-Useful-Life-Prediction-in-an-Agentic-Digital-Twin")
 sub("Appendix D: Other documents")
 bullets([
     "IEEE-format research paper: documentation/paper/quantum_rul_paper.pdf (in the repository).",
@@ -621,7 +620,7 @@ bullets([
     "reports/verification/FINAL_RESEARCH_VERIFICATION_REPORT.md.",
     "How to run the project locally: HOW_TO_RUN.md and documentation/INSTALLATION_AND_EXECUTION.md.",
 ], align=WD_ALIGN_PARAGRAPH.LEFT)
-placeholder("[Add the Google Drive / GitHub link where a copy of this report, the data sheet and the presentation are kept]")
+para("All of the above documents, including this report, are kept in the GitHub repository: " + "https://github.com/Nandagopal08/Quantum-Enhanced-Sequence-Models-for-Remaining-Useful-Life-Prediction-in-an-Agentic-Digital-Twin", align=WD_ALIGN_PARAGRAPH.LEFT)
 
 doc.save(str(OUT))
 print("saved", OUT)
